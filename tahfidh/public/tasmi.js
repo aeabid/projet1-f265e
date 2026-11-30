@@ -249,7 +249,11 @@ async function viewTasmi(el) {
     clearTimeout(a._t);
     a._t = setTimeout(() => (a.hidden = true), 4500);
   };
-  const cls = (k) => { const s = st.get(k); return `ts-w${s === 1 ? ' on' : s === 2 ? ' miss' : s === 3 ? ' hint' : ''}`; };
+  // again: كلمات ظاهرة يعيد الطالب قراءتها الآن (تُلوَّن لتتبعه)، last: آخر كلمة أعادها
+  const again = new Set();
+  let againLast = -1;
+  let againClear = null;
+  const cls = (k) => { const s = st.get(k); return `ts-w${s === 1 ? ' on' : s === 2 ? ' miss' : s === 3 ? ' hint' : ''}${again.has(k) ? ' again' : ''}${k === againLast ? ' again-cur' : ''}`; };
 
   // ---------- رسم الصفحة (عند تغيّرها فقط) ----------
   const render = () => {
@@ -363,6 +367,12 @@ async function viewTasmi(el) {
         // كلمة واحدة في المصحف سُمعت كلمتين
         if (h + 1 < words.length && sameStrict(D.tokens[i]?.n, w + words[h + 1])) { found = 0; h++; } else continue;
       }
+      // مطابقة بعد تجاوز كلمات: لا نقبلها إلا إذا أكّدتها الكلمة المسموعة التالية (كلمة متشابهة وحدها لا تكفي)
+      if (found > 0) {
+        if (h + 1 >= words.length) break; // ننتظر الكلمة التالية
+        const nx = D.tokens[i + found + 1];
+        if (!nx || !same(nx.n, words[h + 1])) continue;
+      }
       for (let k = 0; k < found; k++) marks.push([i + k, 2]);
       marks.push([i + found, 1]);
       i += found + 1;
@@ -414,6 +424,24 @@ async function viewTasmi(el) {
     return { start: best.start, h: best.h };
   };
 
+  // الإعادة: هل الكلمات الأخيرة تطابق ما قرأه الطالب قبل قليل (من أول آيته أو ما قبلها بقليل)؟
+  const locateBack = (seq) => {
+    const real = seq.map((w, h) => [w, h]).filter(([w]) => w);
+    if (real.length < 2) return null;
+    const from = Math.max(0, Math.min(pos - 80, D.tokens[Math.max(0, pos - 1)].v.first));
+    let best = null;
+    for (let b = pos - 1; b >= from; b--) {
+      if (!same(D.tokens[b].n, real[0][0]) && !(real[1] && same(D.tokens[b].n, real[1][0]))) continue;
+      const r = align(real.map(([w]) => w), b);
+      const matched = r.marks.filter(([, x]) => x === 1).length;
+      const skipped = r.marks.filter(([, x]) => x === 2).length;
+      if (matched < 2 || matched < Math.ceil(real.length * 0.6) || skipped > 1) continue;
+      const firstTok = r.marks.find(([, x]) => x === 1)[0];
+      // نفضّل الأقرب إلى موضع القارئ
+      if (!best || matched > best.matched) best = { start: firstTok, h: real[r.hits.indexOf(true)][1], matched };
+    }
+    return best;
+  };
   const onHeard = (text) => {
     const all = tsNorm(text).split(' ').filter(Boolean);
     sess.len = all.length;
@@ -422,6 +450,17 @@ async function viewTasmi(el) {
     box.querySelector('span').textContent = text.trim().split(/\s+/).slice(-10).join(' ');
     const words = all.slice(sess.off);
     let r = align(words, sess.anchor);
+    // الطالب رجع يعيد ما قرأه: نتبعه بالتلوين، ويبقى المقروء ظاهرًا
+    if (r.tail >= 2 && pos > 0) {
+      const startAt = words.length - r.tail;
+      const back = locateBack(clean(words.slice(startAt)));
+      if (back) {
+        sess = { anchor: back.start, off: sess.off + startAt + back.h, len: sess.len };
+        r = align(all.slice(sess.off), sess.anchor);
+        for (const k of again) again.delete(k);
+        if (tsPageOf(back.start) !== page) { page = tsPageOf(back.start); render(); }
+      }
+    }
     // الطالب يقرأ من موضع آخر: أغلب الكلمات الأخيرة لا تطابق موضعه، فنحدّده من المصحف كله وننقل الصفحة إليه
     const recent = r.hits.slice(-8);
     if (r.tail >= 3 || (recent.length >= 5 && recent.filter((x) => !x).length >= 4)) {
@@ -445,11 +484,21 @@ async function viewTasmi(el) {
         render();
       }
     }
-    if (r.to < pos) return;
     // ثبت موضع التلاوة بعد ثلاث كلمات متطابقة
     if (r.hits.filter(Boolean).length >= 3) free = false;
     const changed = [];
     const missed = [];
+    // كلمات ظاهرة أعاد قراءتها: تُلوَّن
+    const reread = r.marks.filter(([k, x]) => x === 1 && k < pos && st.has(k)).map(([k]) => k);
+    if (reread.length) {
+      clearTimeout(againClear);
+      const prevLast = againLast;
+      for (const k of reread) again.add(k);
+      againLast = reread[reread.length - 1];
+      changed.push(...reread);
+      if (prevLast >= 0) changed.push(prevLast);
+    }
+    if (r.to < pos) { paint(changed); return; }
     for (const [k, s0] of r.marks) {
       // أول كلمات الآية كثيرًا ما لا يلتقطها الهاتف: تظهر عادية لا خطأً
       const s = s0 === 2 && k - D.tokens[k].v.first <= 2 ? 1 : s0;
@@ -464,6 +513,15 @@ async function viewTasmi(el) {
     }
     // اهتزاز عند الخطأ: ننتظر لحظة حتى يستقر ما سمعه الهاتف، ثم نهتز إن بقيت الكلمة متجاوَزة
     if (missed.length && navigator.vibrate) setTimeout(() => { if (missed.some((k) => st.get(k) === 2)) navigator.vibrate([90, 50, 90]); }, 900);
+    if (r.to > pos && again.size) {
+      clearTimeout(againClear);
+      againClear = setTimeout(() => {
+        const ks = [...again, againLast];
+        again.clear();
+        againLast = -1;
+        paint(ks);
+      }, 1500);
+    }
     pos = r.to;
     save();
     if (pos >= D.tokens.length) toast('ما شاء الله، خُتم المصحف 🌟');

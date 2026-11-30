@@ -69,3 +69,7 @@
 .ts-alert small { color: #7a1d1d; }
 .ts-mushaf { padding: 3px; outline-offset: -6px; }
 .ts-lines { padding: 2px 5px 0; }
+
+/* إعادة القراءة: المقروء يبقى ظاهرًا، والكلمات التي يعيدها تُلوَّن */
+.ts-w.again { color: #0b5e48; background: linear-gradient(#d3efe3, #d3efe3) center 60% / 100% 70% no-repeat; border-radius: 6px; transition: background .2s; }
+.ts-w.again-cur { color: #fff; background: linear-gradient(#13896b, #13896b) center 60% / 100% 78% no-repeat; }
