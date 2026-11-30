@@ -142,7 +142,7 @@ async function viewTasmi(el) {
   const render = () => {
     const P = tsPage(page);
     $('#ts-pinfo').innerHTML = `<b>صفحة ${page}</b> · الجزء ${P.juz ?? ''} · سورة ${QD.suraName(P.sura || 1)}`;
-    $('#ts-sura').value = String(D.tokens[pos].v.s);
+    $('#ts-sura').value = String(D.tokens[Math.min(pos, D.tokens.length - 1)].v.s);
     $('#ts-page').innerHTML = `<div class="ts-head"><span>الجزء ${P.juz ?? ''}</span><span>سورة ${QD.suraName(P.sura || 1)}</span></div>
       <div class="ts-lines">${P.lines.map((L) => {
         if (L.head) return L.head.kind === 'title'
@@ -245,6 +245,7 @@ async function viewTasmi(el) {
     for (const [k, s] of marks) if (k >= pos && !st.has(k)) st.set(k, s);
     pos = to;
     save();
+    if (pos >= D.tokens.length) toast('ما شاء الله، خُتم المصحف 🌟');
     const np = tsPageOf(Math.min(pos, D.tokens.length - 1));
     if (np !== page) {
       // آخر الصفحة: ننتقل إلى التالية بعد لحظة
@@ -300,13 +301,13 @@ async function viewTasmi(el) {
 
   $('#ts-mic').addEventListener('click', () => (listening ? stopRec() : startRec()));
   $('#ts-hint').addEventListener('click', () => {
-    if (pos >= D.tokens.length) return;
+    if (pos >= D.tokens.length) return toast('خُتم المصحف 🌟');
     st.set(pos, 3);
     pos += 1;
     anchor = pos;
     if (listening) { try { rec.stop(); } catch {} }
     save();
-    const np = tsPageOf(pos);
+    const np = tsPageOf(Math.min(pos, D.tokens.length - 1));
     if (np !== page) page = np;
     render();
   });
@@ -337,7 +338,8 @@ async function viewTasmi(el) {
     goTo(Number(w.dataset.k));
   });
   // للتجربة الآلية فقط: محاكاة ما يسمعه الهاتف
-  window.tsSimulate = (text) => { listening = true; onHeard(text); };
+  window.tsSimulate = (text, fresh) => { listening = true; if (fresh) anchor = pos; onHeard(text); };
+  window.tsStats = () => { const c = { on: 0, miss: 0, hint: 0 }; for (const v of st.values()) c[v === 1 ? 'on' : v === 2 ? 'miss' : 'hint']++; return c; };
   window.addEventListener('hashchange', () => { listening = false; try { rec?.stop(); } catch {} }, { once: true });
   window.addEventListener('resize', fit);
   render();
