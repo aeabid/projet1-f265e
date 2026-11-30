@@ -230,26 +230,40 @@ function renderTopbar() {
   $('#tabbar').innerHTML = items.map(([h, l, ic]) => `<a href="${h}" class="${on(h) ? 'on' : ''}">${icon(ic)}<span>${l}</span></a>`).join('');
   $('#who-name').textContent = `${state.user.full_name} · ${state.user.role_label}`;
   $('#who-photo').innerHTML = `<a href="#/account" title="حسابي">${avatar(state.user, 'sm')}</a>`;
-  refreshBell();
+  // عدد الإشعارات: مرة واحدة عند فتح التطبيق (أو بعد الدخول)، لا عند كل تنقّل بين الصفحات
+  showBell();
+  if (bellFor !== state.user.id) refreshBell();
 }
 
 // ---------- الإشعارات ----------
-async function refreshBell() {
+// لا تحديث دوري (polling) حتى لا تبقى قاعدة البيانات مستيقظة: نجلب العدد فقط
+// (1) عند فتح التطبيق أو الدخول، و(2) عند عودة المستخدم إلى التبويب. ولا نسأل أبدًا والتبويب مخفي.
+let bellFor = null; // المستخدم الذي جُلب له العدد في هذه الصفحة
+const showBell = () => {
+  const el = $('#bell');
+  if (el) el.hidden = !state.user;
+  if ($('#cup')) $('#cup').hidden = !state.user;
+};
+const setBell = (unread) => {
   const el = $('#bell');
   if (!el) return;
-  el.hidden = !state.user;
-  if ($('#cup')) $('#cup').hidden = !state.user;
-  if (!state.user) return;
+  const b = el.querySelector('b');
+  b.textContent = unread > 9 ? '9+' : unread;
+  b.hidden = !unread;
+  el.classList.toggle('ring', unread > 0);
+};
+async function refreshBell() {
+  showBell();
+  if (!state.user || document.hidden) return;
+  bellFor = state.user.id;
   try {
     const { unread } = await api('GET', '/api/notifications/count');
-    const b = el.querySelector('b');
-    b.textContent = unread > 9 ? '9+' : unread;
-    b.hidden = !unread;
-    el.classList.toggle('ring', unread > 0);
+    setBell(unread);
   } catch {}
 }
-setInterval(() => state.user && !document.hidden && refreshBell(), 60000);
-document.addEventListener('visibilitychange', () => !document.hidden && state.user && refreshBell());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.user) refreshBell();
+});
 
 const fmtAgo = (t) => {
   const m = Math.round((Date.now() - new Date(t)) / 60000);
@@ -277,11 +291,12 @@ async function viewNotifications(el) {
     viewNotifications(el);
   });
   if (list.some((n) => !n.read)) await api('POST', '/api/notifications/read').catch(() => {});
-  refreshBell();
+  setBell(0); // قُرئت كلها: نصفّر العدّاد محليًا دون طلب جديد
 }
 
 $('#logout').addEventListener('click', async () => {
   await api('POST', '/api/logout').catch(() => {});
+  bellFor = null;
   state.user = null;
   location.hash = '#/login';
 });
