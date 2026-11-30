@@ -227,8 +227,11 @@ async function viewTasmi(el) {
     if (a === b) return true;
     const L = Math.max(a.length, b.length);
     if (L <= 3) return lev(a, b) <= (L === 3 ? 1 : 0);
-    return 1 - lev(a, b) / L >= 0.7;
+    // تسامح مع كتابة محرّك الصوت (تخشوا ← تخشع)
+    return 1 - lev(a, b) / L >= 0.6;
   };
+  // مطابقة صارمة لدمج كلمتين في كلمة أو العكس (يا أيها ← ياأيها)
+  const sameStrict = (a, b) => !!a && !!b && Math.abs(a.length - b.length) <= 1 && 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.85;
   // مطابقة متتابعة من الموضع start؛ تعيد الموضع الجديد، والعلامات، وعدد الكلمات المسموعة غير المطابَقة في آخرها
   const align = (words, start) => {
     let i = start;
@@ -241,11 +244,11 @@ async function viewTasmi(el) {
       for (let k = 0; k <= 4 && i + k < D.tokens.length; k++) {
         if (same(D.tokens[i + k].n, w)) { found = k; break; }
         // كلمتان في المصحف سُمعتا كلمة واحدة (يا أيها ← ياأيها)
-        if (i + k + 1 < D.tokens.length && same(D.tokens[i + k].n + D.tokens[i + k + 1].n, w)) { found = k; marks.push([i + k, 1]); i++; break; }
+        if (i + k + 1 < D.tokens.length && sameStrict(D.tokens[i + k].n + D.tokens[i + k + 1].n, w)) { found = k; marks.push([i + k, 1]); i++; break; }
       }
       if (found < 0) {
         // كلمة واحدة في المصحف سُمعت كلمتين
-        if (h + 1 < words.length && same(D.tokens[i]?.n, w + words[h + 1])) { found = 0; h++; } else continue;
+        if (h + 1 < words.length && sameStrict(D.tokens[i]?.n, w + words[h + 1])) { found = 0; h++; } else continue;
       }
       for (let k = 0; k < found; k++) marks.push([i + k, 2]);
       marks.push([i + found, 1]);
@@ -322,9 +325,23 @@ async function viewTasmi(el) {
         render();
       }
     }
-    if (r.to <= pos) return;
+    if (r.to < pos) return;
     const changed = [];
-    for (const [k, s] of r.marks) if (k >= pos && !st.has(k)) { st.set(k, s); changed.push(k); }
+    const missed = [];
+    for (const [k, s0] of r.marks) {
+      // أول كلمات الآية كثيرًا ما لا يلتقطها الهاتف: تظهر عادية لا خطأً
+      const s = s0 === 2 && k - D.tokens[k].v.first <= 2 ? 1 : s0;
+      if (k >= pos && !st.has(k)) { st.set(k, s); changed.push(k); if (s === 2) missed.push(k); }
+      // الهاتف يرسل تخمينًا أوليًا ثم يصحّحه: كلمة عُدّت متجاوَزة ثم سُمعت تعود عادية
+      else if (s === 1 && st.get(k) === 2 && k >= sess.anchor) { st.set(k, 1); changed.push(k); }
+    }
+    // الآية تظهر دائمًا من أولها: ما قبل الكلمة الظاهرة من نفس الآية لا يبقى مخفيًا
+    for (const k of [...changed]) {
+      const v = D.tokens[k].v;
+      for (let j = v.first; j < k; j++) if (!st.has(j)) { st.set(j, 1); changed.push(j); }
+    }
+    // اهتزاز عند الخطأ: ننتظر لحظة حتى يستقر ما سمعه الهاتف، ثم نهتز إن بقيت الكلمة متجاوَزة
+    if (missed.length && navigator.vibrate) setTimeout(() => { if (missed.some((k) => st.get(k) === 2)) navigator.vibrate([90, 50, 90]); }, 900);
     pos = r.to;
     save();
     if (pos >= D.tokens.length) toast('ما شاء الله، خُتم المصحف 🌟');
