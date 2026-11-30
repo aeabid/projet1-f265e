@@ -1,0 +1,52 @@
+/* 🎙 التسميع الذاتي (تجريبي) — يُحذف مع tasmi.js */
+.ts { padding-bottom: 7rem; }
+.ts-top h2 { margin: 0; display: flex; align-items: center; gap: .4rem; }
+.ts-top small { color: var(--muted); }
+.ts-beta { font-size: .7rem; background: #fff1e0; color: #a45a00; border-radius: 999px; padding: .1rem .55rem; font-weight: 800; }
+.ts-bar { display: grid; grid-template-columns: 1fr auto; gap: .5rem; margin: .8rem 0 .5rem; align-items: center; }
+.ts-nav { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; font-size: .85rem; color: var(--muted); }
+.ts-nav b { color: var(--accent); }
+/* صفحة المصحف */
+.ts-mushaf { background: #fffdf6; border-radius: 10px; padding: 8px; box-shadow: 0 8px 26px rgba(15, 60, 48, .12);
+  border: 2px solid #c9a24f; outline: 5px solid #0f5b47; outline-offset: -11px; }
+.ts-head { display: flex; justify-content: space-between; font-size: .72rem; color: #0f5b47; font-weight: 800; padding: 8px 14px 2px; }
+.ts-lines { padding: 4px 12px 2px; }
+.ts-line { height: 2.15em; display: flex; align-items: center; justify-content: center; gap: .28em; white-space: nowrap; overflow: hidden; font-size: clamp(13px, 4.3vw, 21px); color: #1b2a25; line-height: 1; }
+.ts-line.full { justify-content: space-between; }
+.ts-title { font-size: .85rem; }
+.ts-title span { display: block; width: 92%; text-align: center; padding: .25rem; border-radius: 8px; color: #0f5b47; font-weight: 800;
+  background: linear-gradient(90deg, #e7f2ec, #f7ecd2, #e7f2ec); border: 1.5px solid #c9a24f; }
+.ts-basmala { color: #1b2a25; font-size: clamp(13px, 4.3vw, 21px); justify-content: center; }
+.ts-foot { text-align: center; font-size: .8rem; color: #0f5b47; padding: 2px 0 6px; font-weight: 800; }
+/* الكلمات: مخفية بشكلها، ثم تظهر عند التلاوة */
+.ts-w { position: relative; color: transparent; border-radius: 4px; cursor: pointer; transition: color .25s;
+  background: linear-gradient(#e2ebe7, #e2ebe7) center 62% / 100% 34% no-repeat; }
+.ts-w.on { color: inherit; background: none; animation: tsIn .35s ease; }
+.ts-w.miss { color: #c2410c; background: none; text-decoration: underline wavy rgba(194, 65, 12, .45); text-underline-offset: 6px; }
+.ts-w.hint { color: #a16207; background: #fdf3dc; }
+.ts-w.cur { background: linear-gradient(#bfe2d3, #bfe2d3) center 62% / 100% 34% no-repeat; box-shadow: 0 0 0 2px rgba(15, 107, 85, .25); }
+@keyframes tsIn { from { color: transparent; transform: translateY(2px); } }
+.ts-am { flex: none; display: inline-grid; place-content: center; min-width: 1.45em; height: 1.45em; padding: 0 .15em; border-radius: 50%; font-family: 'Tajawal', sans-serif;
+  font-size: .62em; font-weight: 800; color: transparent; border: 1.5px solid #d6e3dd; }
+.ts-am.on { color: #0f5b47; border-color: #c9a24f; background: #fbf5e6; }
+.ts-heard { margin: .6rem 0 0; font-size: .8rem; color: var(--muted); background: var(--soft); border-radius: 12px; padding: .45rem .7rem; }
+.ts-heard span { color: var(--text); }
+.ts-warn { background: #fff1e0; color: #8a4b00; border-radius: 12px; padding: .6rem .8rem; font-size: .85rem; }
+/* أزرار التلاوة */
+.ts-dock { position: fixed; inset-inline: 0; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 20; display: flex; justify-content: center; align-items: center; gap: 1.2rem; pointer-events: none; }
+.ts-dock > * { pointer-events: auto; }
+.ts-mic { position: relative; width: 70px; height: 70px; border-radius: 50%; border: 0; cursor: pointer; background: linear-gradient(135deg, #0f6b55, #13896b); color: #fff;
+  font-size: 1.8rem; box-shadow: 0 10px 26px rgba(15, 107, 85, .4); }
+.ts-mic.on { background: linear-gradient(135deg, #c2410c, #e0662a); box-shadow: 0 10px 26px rgba(194, 65, 12, .4); }
+.ts-mic-ico { position: relative; z-index: 1; }
+.ts-mic.on .ts-wave { position: absolute; inset: -8px; border-radius: 50%; border: 3px solid rgba(224, 102, 42, .5); animation: tsPulse 1.4s ease-out infinite; }
+@keyframes tsPulse { from { transform: scale(.85); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
+.ts-hint { border: 1px solid var(--border); background: var(--card); color: var(--accent); border-radius: 999px; padding: .5rem .9rem; font: inherit; font-weight: 800; font-size: .85rem; cursor: pointer; box-shadow: var(--shadow); }
+.ts-entry { display: flex; align-items: center; gap: .8rem; background: var(--card); border: 1.5px dashed #c9a24f; border-radius: 20px; padding: .8rem 1rem; margin: .8rem 0 0; color: var(--text); text-decoration: none !important; }
+.ts-entry b { color: var(--accent); }
+.ts-entry small { color: var(--muted); display: block; font-size: .8rem; }
+.ts-entry span:first-child { font-size: 1.8rem; }
+@media (prefers-color-scheme: dark) {
+  .ts-mushaf { background: #f8f3e6; }
+}
+.ts-line { height: 1.95em; }
