@@ -21,7 +21,29 @@ async function tsLoad() {
   // المفتاح بلا ألف: الرسم العثماني يحذف الألف أحيانًا (تَبَٰرَكَ) والإملاء يثبتها (تبارك)
   const index = new Map();
   tokens.forEach((t, k) => { const key = tsSkel(t.n); (index.get(key) || index.set(key, []).get(key)).push(k); });
-  TS_DATA = { verses, tokens, pages, index };
+  // عرض كل كلمة بخط قالون (em): لتوزيع الكلمات على الأسطر توزيعًا قريبًا من المطبوع، وبحجم خط واحد
+  const EM = new Map();
+  try {
+    await document.fonts.load('40px Qaloon');
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = '100px Qaloon';
+    for (const t of tokens) if (!EM.has(t.w)) EM.set(t.w, ctx.measureText(t.w).width / 100);
+  } catch {}
+  TS_DATA = { verses, tokens, pages, index, EM };
+  // عرض السطر الممتلئ في المصحف (em): متوسط الصفحات الكاملة (15 سطرًا بلا عناوين سور)
+  const ratios = [];
+  for (let p = 3; p <= 603; p++) {
+    const P = tsPageApprox(p);
+    if (P.lines.some((L) => L.head) || P.lines.some((L) => !L.items.length)) continue;
+    ratios.push(P.lines.reduce((t, L) => t + L.fill, 0) / 15);
+  }
+  ratios.sort((a, b) => a - b);
+  TS_DATA.W = ratios[Math.floor(ratios.length / 2)] || 20;
+  // حجم الخط يُختار ليتّسع للأسطر الطويلة (كما في الطباعة)، والأسطر الأقصر تُمدّ بتوسيع المسافات بين كلماتها
+  const fills = [];
+  for (let p = 1; p <= 604; p++) for (const L of tsPage(p).lines) if (L.items.length && L.fill > TS_DATA.W * 0.75) fills.push(L.fill);
+  fills.sort((a, b) => a - b);
+  TS_DATA.emLine = fills[Math.floor(fills.length * 0.985)] || TS_DATA.W;
   return TS_DATA;
 }
 // تطبيع للمطابقة مع ما يسمعه الهاتف (بلا تشكيل، وأشكال الهمزة والألف والياء موحّدة)
@@ -34,10 +56,11 @@ const tsNorm = (t) =>
 const tsSkel = (n) => n.replace(/ا/g, '') || n;
 
 // ---------- بناء الصفحة: 15 سطرًا، وكلمات كل آية موزّعة على أسطرها ----------
-function tsPage(p) {
+function tsPageApprox(p) {
   const list = TS_DATA.pages.get(p) || [];
   const lines = Array.from({ length: 15 }, () => ({ items: [], fill: 0 }));
-  const width = (w) => tsNorm(w).length + 1.2;
+  const GAP = 0.25;
+  const width = (w) => (TS_DATA.EM?.get(w) ?? tsNorm(w).length * 0.42) + GAP;
   // عناوين السور والبسملة: سطران قبل أول آية (سطر واحد لسورة التوبة)
   const heads = [];
   const markHead = (v) => {
@@ -68,7 +91,7 @@ function tsPage(p) {
       const cut = Math.round((v.words.length * l1) / (l1 + l2));
       if (v.p1 === p) to = cut; else from = cut;
     }
-    const w = v.words.slice(from, to).reduce((t, x) => t + width(x), 0) + (to === v.words.length ? 2 : 0);
+    const w = v.words.slice(from, to).reduce((t, x) => t + width(x), 0) + (to === v.words.length ? 1.3 : 0);
     total += w;
     return { v, a, b, from, to };
   });
@@ -97,10 +120,79 @@ function tsPage(p) {
     if (to === v.words.length) {
       const L = lines[b - 1];
       L.items.push({ end: v });
-      L.fill += 2;
+      L.fill += 1.3;
     }
   }
   return { p, lines, cap, juz: list[0]?.juz, sura: list[0]?.s };
+}
+
+// ---------- التوزيع الأمثل لكلمات الصفحة على أسطرها ----------
+// في المصحف المطبوع كل سطر ممتلئ بنفس العرض. نختار لكل صفحة أفضل توزيع يجعل الأسطر أقرب ما تكون إلى هذا العرض،
+// مع احترام بيانات المجمع: كل آية تبدأ في سطرها وتنتهي في سطرها.
+function tsPage(p) {
+  const A = tsPageApprox(p);
+  const W = TS_DATA.W;
+  if (!W) return A;
+  const GAP = 0.25;
+  const width = (w) => (TS_DATA.EM?.get(w) ?? tsNorm(w).length * 0.42) + GAP;
+  // كلمات الصفحة بترتيبها، ولكل كلمة الأسطر المسموح بها
+  const items = [];
+  for (const L of A.lines) for (const it of L.items) if (it.t) items.push(it.t);
+  if (!items.length) return A;
+  const list = items.map((t) => {
+    const v = t.v;
+    const lo = v.p1 === p ? v.ls : 1;
+    const hi = v.p2 === p ? v.le : 15;
+    const first = t.i === 0 && v.p1 === p;
+    const last = t.i === v.words.length - 1;
+    return { t, lo, hi, first, last, w: width(t.w) + (last ? 1.3 : 0), suraEnd: last && !TS_DATA.verses.some((x) => x.s === v.s && x.a === v.a + 1) };
+  });
+  const heads = new Set(A.lines.map((L, i) => (L.head ? i + 1 : 0)).filter(Boolean));
+  const textLines = [];
+  for (let l = Math.min(...list.map((x) => x.lo)); l <= Math.max(...list.map((x) => x.hi)); l++) if (!heads.has(l)) textLines.push(l);
+  const n = list.length;
+  const m = textLines.length;
+  const INF = 1e18;
+  const f = Array.from({ length: m + 1 }, () => new Float64Array(n + 1).fill(INF));
+  const back = Array.from({ length: m + 1 }, () => new Int32Array(n + 1).fill(-1));
+  f[0][0] = 0;
+  for (let j = 1; j <= m; j++) {
+    const L = textLines[j - 1];
+    for (let i = 0; i < n; i++) {
+      if (f[j - 1][i] >= INF) continue;
+      let w = 0;
+      for (let k = i; k < n; k++) {
+        const x = list[k];
+        if (L < x.lo || L > x.hi) break;
+        if (x.first && L !== x.lo) break;
+        if (x.last && L !== x.hi) break; // آخر الآية في سطرها
+        w += x.w;
+        if (w > W * 1.6) break;
+        // تكلفة السطر: الزيادة على العرض أشد من النقص، والسطر الأخير من السورة قد يكون قصيرًا
+        const over = Math.max(0, w - W);
+        const under = Math.max(0, W - w);
+        const shortOk = x.suraEnd || j === m;
+        const cost = over * over * 6 + (shortOk ? 0 : under * under);
+        const c = f[j - 1][i] + cost;
+        if (c < f[j][k + 1]) { f[j][k + 1] = c; back[j][k + 1] = i; }
+      }
+    }
+  }
+  if (f[m][n] >= INF) return A;
+  // إعادة بناء الأسطر
+  const lines = A.lines.map((L) => ({ head: L.head, items: [], fill: 0 }));
+  let k = n;
+  for (let j = m; j >= 1; j--) {
+    const i = back[j][k];
+    const L = lines[textLines[j - 1] - 1];
+    for (let q = i; q < k; q++) {
+      L.items.push({ t: list[q].t });
+      L.fill += list[q].w;
+      if (list[q].last) L.items.push({ end: list[q].t.v });
+    }
+    k = i;
+  }
+  return { ...A, lines, cap: W };
 }
 
 // ---------- الواجهة ----------
@@ -133,6 +225,7 @@ async function viewTasmi(el) {
     <div class="ts-nav"><button type="button" class="ses-btn" id="ts-prev" aria-label="الصفحة السابقة">→</button>
       <span id="ts-pinfo"></span><button type="button" class="ses-btn" id="ts-next" aria-label="الصفحة التالية">←</button></div>
     <div class="ts-mushaf" id="ts-page"></div>
+    <div class="ts-alert" id="ts-alert" hidden>⚠️ <b>هذا ليس موضع تلاوتك</b><small>للقراءة من موضع آخر: أوقف الميكروفون ثم شغّله من جديد</small></div>
     <div class="ts-heard" id="ts-heard" hidden><small>ما سمعه التطبيق:</small> <span></span></div>
     <div class="ts-dock">
       <button type="button" class="ts-hint" id="ts-hint" title="الكلمة التالية">💡 تلميح</button>
@@ -144,6 +237,18 @@ async function viewTasmi(el) {
   const save = () => { try { localStorage.setItem(TS_KEY, JSON.stringify({ pos })); } catch {} };
   // جلسة الاستماع: نطابق ما سُمع ابتداءً من كلمة المصحف anchor، متجاهلين أول off كلمة مسموعة
   let sess = { anchor: pos, off: 0, len: 0 };
+  // free: بعد تشغيل الطالب للميكروفون وقبل أن يثبت موضعه، يجوز تحديد الموضع من المصحف كله
+  let free = true;
+  let alertAt = 0;
+  const wrongPlace = () => {
+    if (Date.now() - alertAt < 4000) return;
+    alertAt = Date.now();
+    if (navigator.vibrate) navigator.vibrate([200, 80, 200]);
+    const a = $('#ts-alert');
+    a.hidden = false;
+    clearTimeout(a._t);
+    a._t = setTimeout(() => (a.hidden = true), 4500);
+  };
   const cls = (k) => { const s = st.get(k); return `ts-w${s === 1 ? ' on' : s === 2 ? ' miss' : s === 3 ? ' hint' : ''}`; };
 
   // ---------- رسم الصفحة (عند تغيّرها فقط) ----------
@@ -186,12 +291,20 @@ async function viewTasmi(el) {
     const r = elm.getBoundingClientRect();
     if (r.top < 90 || r.bottom > window.innerHeight - 190) window.scrollBy({ top: r.top - window.innerHeight * 0.38, behavior: 'smooth' });
   };
-  // تصغير السطر إذا زاد عن عرض الصفحة
+  // حجم خط واحد لكل الصفحات (من عرض الصفحة)؛ والسطر الطويل تضيق المسافات بين كلماته، ثم يصغر قليلًا جدًا إن لزم
   const fit = () => {
-    $('#ts-page').querySelectorAll('.ts-line.qtxt').forEach((l) => {
+    const box = $('#ts-page .ts-lines');
+    if (!box) return;
+    const base = Math.max(12, Math.min(30, (box.clientWidth - 2) / D.emLine));
+    box.style.fontSize = `${base}px`;
+    box.querySelectorAll('.ts-line.qtxt').forEach((l) => {
       l.style.fontSize = '';
-      let f = parseFloat(getComputedStyle(l).fontSize);
-      while (l.scrollWidth > l.clientWidth + 1 && f > 9) l.style.fontSize = `${(f -= 0.5)}px`;
+      l.style.gap = '';
+      if (l.scrollWidth <= l.clientWidth + 1) return;
+      l.style.gap = '.08em';
+      if (l.scrollWidth <= l.clientWidth + 1) return;
+      let f = base;
+      while (l.scrollWidth > l.clientWidth + 1 && f > base * 0.8) l.style.fontSize = `${(f -= base * 0.01)}px`;
     });
   };
   const tsPageOf = (k) => {
@@ -227,8 +340,8 @@ async function viewTasmi(el) {
     if (a === b) return true;
     const L = Math.max(a.length, b.length);
     if (L <= 3) return lev(a, b) <= (L === 3 ? 1 : 0);
-    // تسامح مع كتابة محرّك الصوت (تخشوا ← تخشع)
-    return 1 - lev(a, b) / L >= 0.6;
+    // تسامح مع كتابة محرّك الصوت (تخشوا ← تخشع) إذا تقارب طول الكلمتين
+    return 1 - lev(a, b) / L >= (Math.abs(a.length - b.length) <= 1 ? 0.6 : 0.7);
   };
   // مطابقة صارمة لدمج كلمتين في كلمة أو العكس (يا أيها ← ياأيها)
   const sameStrict = (a, b) => !!a && !!b && Math.abs(a.length - b.length) <= 1 && 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.85;
@@ -312,10 +425,17 @@ async function viewTasmi(el) {
     // الطالب يقرأ من موضع آخر: أغلب الكلمات الأخيرة لا تطابق موضعه، فنحدّده من المصحف كله وننقل الصفحة إليه
     const recent = r.hits.slice(-8);
     if (r.tail >= 3 || (recent.length >= 5 && recent.filter((x) => !x).length >= 4)) {
-      const tailWords = clean(words.slice(-10));
+      // نبحث بأول الكلمات التي لم تطابق (من حيث بدأ الطالب القراءة في الموضع الجديد)
+      // بعد تشغيل الميكروفون مباشرة: من أول ما سُمع؛ وأثناء التلاوة: من أول الكلمات غير المطابِقة
+      const startAt = free ? 0 : Math.max(0, words.length - 10);
+      // الاستعاذة والبسملة تُحذف أولًا، ثم نأخذ عشر كلمات حقيقية
+      const tailWords = clean(words.slice(startAt));
+      for (let c = 0, q = 0; q < tailWords.length; q++) if (tailWords[q] && ++c === 10) { tailWords.length = q + 1; break; }
       const loc = locate(tailWords);
-      if (loc && Math.abs(loc.start - pos) > 2) {
-        sess = { anchor: loc.start, off: sess.off + words.length - tailWords.length + loc.h, len: sess.len };
+      // انتقل إلى موضع آخر بعد أن بدأ التلاوة: خطأ، لا ننقل الصفحة
+      if (loc && !free && Math.abs(loc.start - pos) > 15) { wrongPlace(); return; }
+      if (loc && free && Math.abs(loc.start - pos) > 2) {
+        sess = { anchor: loc.start, off: sess.off + startAt + loc.h, len: sess.len };
         r = align(all.slice(sess.off), sess.anchor);
         // الطالب يبدأ من أول الآية: نُظهرها من أولها ولو لم يلتقط الهاتف كلماتها الأولى
         const v = D.tokens[loc.start].v;
@@ -326,6 +446,8 @@ async function viewTasmi(el) {
       }
     }
     if (r.to < pos) return;
+    // ثبت موضع التلاوة بعد ثلاث كلمات متطابقة
+    if (r.hits.filter(Boolean).length >= 3) free = false;
     const changed = [];
     const missed = [];
     for (const [k, s0] of r.marks) {
@@ -399,7 +521,7 @@ async function viewTasmi(el) {
   // عند الرجوع إلى التطبيق بعد إطفاء الشاشة: نعيد الاستماع وقفل الشاشة
   document.addEventListener('visibilitychange', () => { if (!document.hidden && listening) { keepAwake(true); try { rec?.abort(); } catch {} } });
 
-  $('#ts-mic').addEventListener('click', () => (listening ? stopRec() : (listening = true, keepAwake(true), ui(), startRec())));
+  $('#ts-mic').addEventListener('click', () => (listening ? stopRec() : (listening = true, free = true, keepAwake(true), ui(), startRec())));
   $('#ts-hint').addEventListener('click', () => {
     if (pos >= D.tokens.length) return toast('خُتم المصحف 🌟');
     st.set(pos, 3);
@@ -432,7 +554,7 @@ async function viewTasmi(el) {
     if (w) goTo(Number(w.dataset.k));
   });
   // للتجربة الآلية فقط: محاكاة ما يسمعه الهاتف (fresh: جلسة استماع جديدة)
-  window.tsSimulate = (text, fresh) => { listening = true; if (fresh) sess = { anchor: pos, off: 0, len: 0 }; onHeard(text); };
+  window.tsSimulate = (text, fresh, restart = true) => { listening = true; if (fresh) { sess = { anchor: pos, off: 0, len: 0 }; if (restart) free = true; } onHeard(text); };
   window.tsDebug = { locate, clean, align, pos: () => pos };
   window.tsStats = () => { const c = { on: 0, miss: 0, hint: 0 }; for (const v of st.values()) c[v === 1 ? 'on' : v === 2 ? 'miss' : 'hint']++; return { ...c, pos, page }; };
   window.addEventListener('hashchange', () => { listening = false; keepAwake(false); try { rec?.abort(); } catch {} }, { once: true });

@@ -60,3 +60,12 @@
 .ts-w.cur { background: linear-gradient(#e6eeea, #e6eeea) center 64% / 100% 30% no-repeat; box-shadow: none; }
 .ts-w.on { animation: tsIn .18s ease-out; }
 @keyframes tsIn { from { color: transparent; } }
+
+/* حجم خط واحد يُحسب من عرض الصفحة */
+.ts-lines .ts-line { font-size: inherit; }
+.ts-lines .ts-line.ts-title { font-size: .62em; }
+.ts-alert { position: fixed; inset-inline: 12px; bottom: calc(170px + env(safe-area-inset-bottom)); z-index: 25; background: #fde4e4; color: #9b1c1c; border: 1.5px solid #e04848;
+  border-radius: 16px; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .15rem; box-shadow: 0 10px 26px rgba(155, 28, 28, .2); animation: qzShake .4s ease; }
+.ts-alert small { color: #7a1d1d; }
+.ts-mushaf { padding: 3px; outline-offset: -6px; }
+.ts-lines { padding: 2px 5px 0; }
