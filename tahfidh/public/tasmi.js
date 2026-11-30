@@ -17,7 +17,10 @@ async function tsLoad() {
   }
   const pages = new Map();
   for (const v of verses) for (let p = v.p1; p <= v.p2; p++) (pages.get(p) || pages.set(p, []).get(p)).push(v);
-  TS_DATA = { verses, tokens, pages };
+  // فهرس: كل كلمة ومواضعها في المصحف (لتحديد موضع القارئ من أي مكان)
+  const index = new Map();
+  tokens.forEach((t, k) => (index.get(t.n) || index.set(t.n, []).get(t.n)).push(k));
+  TS_DATA = { verses, tokens, pages, index };
   return TS_DATA;
 }
 // تطبيع للمطابقة مع ما يسمعه الهاتف (بلا تشكيل، وأشكال الهمزة والألف والياء موحّدة)
@@ -115,8 +118,6 @@ async function viewTasmi(el) {
   let page = D.tokens[pos].v.p1;
   let listening = false;
   let rec = null;
-  let anchor = pos;
-  let heard = [];
 
   el.innerHTML = `<div class="ts">
     <div class="ts-top">
@@ -138,11 +139,17 @@ async function viewTasmi(el) {
     ${SR ? '' : '<p class="ts-warn">⚠️ هذا المتصفح لا يدعم التعرّف على الصوت. جرّب Google Chrome على أندرويد.</p>'}
   </div>`;
   const save = () => { try { localStorage.setItem(TS_KEY, JSON.stringify({ pos })); } catch {} };
+  // جلسة الاستماع: نطابق ما سُمع ابتداءً من كلمة المصحف anchor، متجاهلين أول off كلمة مسموعة
+  let sess = { anchor: pos, off: 0, len: 0 };
+  const cls = (k) => { const s = st.get(k); return `ts-w${s === 1 ? ' on' : s === 2 ? ' miss' : s === 3 ? ' hint' : ''}`; };
 
+  // ---------- رسم الصفحة (عند تغيّرها فقط) ----------
   const render = () => {
     const P = tsPage(page);
     $('#ts-pinfo').innerHTML = `<b>صفحة ${page}</b> · الجزء ${P.juz ?? ''} · سورة ${QD.suraName(P.sura || 1)}`;
-    $('#ts-sura').value = String(D.tokens[Math.min(pos, D.tokens.length - 1)].v.s);
+    const sel = $('#ts-sura');
+    sel.value = String(D.tokens[Math.min(pos, D.tokens.length - 1)].v.s);
+    sel._pickSync?.();
     $('#ts-page').innerHTML = `<div class="ts-head"><span>الجزء ${P.juz ?? ''}</span><span>سورة ${QD.suraName(P.sura || 1)}</span></div>
       <div class="ts-lines">${P.lines.map((L) => {
         if (L.head) return L.head.kind === 'title'
@@ -150,23 +157,31 @@ async function viewTasmi(el) {
           : `<div class="ts-line ts-basmala qtxt">بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ</div>`;
         const full = L.fill > P.cap * 0.62;
         return `<div class="ts-line qtxt ${full ? 'full' : ''}">${L.items.map((it) => {
-          if (it.end) {
-            const done = st.get(it.end.last);
-            return `<span class="ts-am ${done ? 'on' : ''}">${it.end.a.toLocaleString('ar-EG')}</span>`;
-          }
+          if (it.end) return `<span class="ts-am${st.get(it.end.last) ? ' on' : ''}" data-e="${it.end.last}">${it.end.a.toLocaleString('ar-EG')}</span>`;
           const k = it.t.v.first + it.t.i;
-          const s = st.get(k);
-          return `<span class="ts-w ${s === 1 ? 'on' : s === 2 ? 'miss' : s === 3 ? 'hint' : ''} ${k === pos && listening ? 'cur' : ''}" data-k="${k}">${esc(it.t.w)}</span>`;
+          return `<span class="${cls(k)}" data-k="${k}">${esc(it.t.w)}</span>`;
         }).join('')}</div>`;
       }).join('')}</div>
       <div class="ts-foot">${page.toLocaleString('ar-EG')}</div>`;
     fit();
-    // متابعة موضع التلاوة: يبقى السطر الحالي في وسط الشاشة فوق زر الميكروفون
-    const cur = $('#ts-page').querySelector('.ts-w.cur');
-    if (cur && listening) {
-      const r = cur.getBoundingClientRect();
-      if (r.top < 90 || r.bottom > window.innerHeight - 200) window.scrollBy({ top: r.top - window.innerHeight * 0.4, behavior: 'smooth' });
+  };
+  // تحديث الكلمات التي ظهرت فقط (سريع، بلا إعادة رسم الصفحة)
+  const paint = (keys) => {
+    const box = $('#ts-page');
+    let lastEl = null;
+    for (const k of keys) {
+      const w = box.querySelector(`[data-k="${k}"]`);
+      if (w) { w.className = cls(k); lastEl = w; }
+      const e = box.querySelector(`[data-e="${k}"]`);
+      if (e && st.get(k)) e.classList.add('on');
     }
+    follow(lastEl);
+  };
+  // متابعة موضع التلاوة: يبقى السطر الحالي ظاهرًا فوق زر الميكروفون
+  const follow = (elm) => {
+    if (!elm || !listening) return;
+    const r = elm.getBoundingClientRect();
+    if (r.top < 90 || r.bottom > window.innerHeight - 190) window.scrollBy({ top: r.top - window.innerHeight * 0.38, behavior: 'smooth' });
   };
   // تصغير السطر إذا زاد عن عرض الصفحة
   const fit = () => {
@@ -176,21 +191,20 @@ async function viewTasmi(el) {
       while (l.scrollWidth > l.clientWidth + 1 && f > 9) l.style.fontSize = `${(f -= 0.5)}px`;
     });
   };
-  const goTo = (k) => {
-    pos = Math.max(0, Math.min(k, D.tokens.length - 1));
-    page = D.tokens[pos].v.p1 === D.tokens[pos].v.p2 ? D.tokens[pos].v.p1 : tsPageOf(pos);
-    anchor = pos;
-    heard = [];
-    save();
-    render();
-  };
   const tsPageOf = (k) => {
-    const t = D.tokens[k];
+    const t = D.tokens[Math.min(k, D.tokens.length - 1)];
     const v = t.v;
     if (v.p1 === v.p2) return v.p1;
     const l1 = 15 - v.ls + 1;
     const cut = Math.round((v.words.length * l1) / (l1 + v.le));
     return t.i < cut ? v.p1 : v.p2;
+  };
+  const goTo = (k, keepSession = false) => {
+    pos = Math.max(0, Math.min(k, D.tokens.length - 1));
+    page = tsPageOf(pos);
+    if (!keepSession) sess = { anchor: pos, off: sess.len, len: sess.len };
+    save();
+    render();
   };
 
   // ---------- المطابقة بين ما يُسمع وكلمات المصحف ----------
@@ -212,10 +226,11 @@ async function viewTasmi(el) {
     if (L <= 3) return lev(a, b) <= (L === 3 ? 1 : 0);
     return 1 - lev(a, b) / L >= 0.7;
   };
-  // يعيد الموضع الجديد بعد مطابقة الكلمات المسموعة ابتداءً من موضع بداية الجلسة
-  const align = (words) => {
-    let i = anchor;
+  // مطابقة متتابعة من الموضع start؛ تعيد الموضع الجديد، والعلامات، وعدد الكلمات المسموعة غير المطابَقة في آخرها
+  const align = (words, start) => {
+    let i = start;
     const marks = [];
+    let lastH = -1;
     for (let h = 0; h < words.length; h++) {
       const w = words[h];
       let found = -1;
@@ -231,39 +246,98 @@ async function viewTasmi(el) {
       for (let k = 0; k < found; k++) marks.push([i + k, 2]);
       marks.push([i + found, 1]);
       i += found + 1;
+      lastH = h;
     }
-    return { to: i, marks };
+    return { to: i, marks, tail: words.length - 1 - lastH };
   };
-  const onHeard = (text) => {
-    const words = tsNorm(text).split(' ').filter(Boolean);
-    heard = words;
-    const box = $('#ts-heard');
-    box.hidden = false;
-    box.querySelector('span').textContent = text.split(' ').slice(-10).join(' ');
-    const { to, marks } = align(words);
-    if (to <= pos) return;
-    for (const [k, s] of marks) if (k >= pos && !st.has(k)) st.set(k, s);
-    pos = to;
-    save();
-    if (pos >= D.tokens.length) toast('ما شاء الله، خُتم المصحف 🌟');
-    const np = tsPageOf(Math.min(pos, D.tokens.length - 1));
-    if (np !== page) {
-      // آخر الصفحة: ننتقل إلى التالية بعد لحظة
-      render();
-      setTimeout(() => { page = np; render(); }, 700);
-    } else render();
+  // الاستعاذة والبسملة لا تحدّد موضعًا
+  const NOISE = ['اعوذ بالله من الشيطان الرجيم', 'بسم الله الرحمن الرحيم'].map((x) => x.split(' '));
+  const clean = (words) => {
+    const out = [...words];
+    for (const ph of NOISE) {
+      for (let i = 0; i + ph.length <= out.length; i++) {
+        if (ph.every((w, j) => same(out[i + j], w))) { out.splice(i, ph.length, ...ph.map(() => '')); }
+      }
+    }
+    return out;
+  };
+  // البحث عن الموضع في المصحف كله: أطول تطابق متتابع، والأقرب إلى الموضع الحالي عند التساوي
+  const locate = (seq) => {
+    const real = seq.map((w, h) => [w, h]).filter(([w]) => w);
+    if (real.length < 3) return null;
+    const cands = new Map();
+    for (let a = 0; a < Math.min(2, real.length - 2); a++) {
+      for (const k of D.index.get(real[a][0]) || []) cands.set(k - a, a);
+    }
+    let best = null;
+    for (const [start] of cands) {
+      if (start < 0) continue;
+      const r = align(real.map(([w]) => w), start);
+      const matched = r.marks.filter(([, s]) => s === 1).length;
+      const skipped = r.marks.filter(([, s]) => s === 2).length;
+      const score = matched - skipped;
+      if (matched < Math.max(3, Math.ceil(real.length * 0.7))) continue;
+      const dist = Math.abs(start - pos);
+      if (!best || score > best.score) best = { start, score, dist, ties: 0 };
+      else if (score === best.score) {
+        best.ties++;
+        if (dist < best.dist) Object.assign(best, { start, dist });
+      }
+    }
+    // عبارة تتكرر في المصحف ولم تتميّز بعد: ننتظر كلمات أكثر
+    if (!best || (best.ties && real.length < 7)) return null;
+    return { start: best.start, h: real[0][1] };
   };
 
+  const onHeard = (text) => {
+    const all = tsNorm(text).split(' ').filter(Boolean);
+    sess.len = all.length;
+    const box = $('#ts-heard');
+    box.hidden = false;
+    box.querySelector('span').textContent = text.trim().split(/\s+/).slice(-10).join(' ');
+    const words = all.slice(sess.off);
+    let r = align(words, sess.anchor);
+    // الطالب يقرأ من موضع آخر: نحدّده من المصحف كله وننقل الصفحة إليه
+    if (r.tail >= 3) {
+      const tailWords = clean(words.slice(words.length - Math.min(r.tail, 10)));
+      const loc = locate(tailWords);
+      if (loc && Math.abs(loc.start - pos) > 2) {
+        sess = { anchor: loc.start, off: sess.off + words.length - tailWords.length + loc.h, len: sess.len };
+        r = align(all.slice(sess.off), sess.anchor);
+        pos = loc.start;
+        page = tsPageOf(pos);
+        render();
+      }
+    }
+    if (r.to <= pos) return;
+    const changed = [];
+    for (const [k, s] of r.marks) if (k >= pos && !st.has(k)) { st.set(k, s); changed.push(k); }
+    pos = r.to;
+    save();
+    if (pos >= D.tokens.length) toast('ما شاء الله، خُتم المصحف 🌟');
+    const np = tsPageOf(pos);
+    if (np !== page) { page = np; render(); window.scrollTo({ top: $('#ts-page').offsetTop - 70, behavior: 'smooth' }); } else paint(changed);
+  };
+
+  // ---------- الميكروفون: يبقى يستمع حتى يوقفه الطالب ----------
+  let wake = null;
+  const keepAwake = async (on) => {
+    try {
+      if (on && 'wakeLock' in navigator) wake = await navigator.wakeLock.request('screen');
+      else { await wake?.release(); wake = null; }
+    } catch {}
+  };
   const startRec = () => {
     if (!SR) return toast('المتصفح لا يدعم التعرّف على الصوت', true);
     rec = new SR();
     rec.lang = 'ar-SA';
     rec.continuous = true;
     rec.interimResults = true;
-    anchor = pos;
+    rec.maxAlternatives = 1;
+    sess = { anchor: pos, off: 0, len: 0 };
     rec.onresult = (e) => {
       let text = '';
-      for (let r = 0; r < e.results.length; r++) text += ` ${e.results[r][0].transcript}`;
+      for (let i = 0; i < e.results.length; i++) text += ` ${e.results[i][0].transcript}`;
       onHeard(text);
     };
     rec.onerror = (e) => {
@@ -273,43 +347,37 @@ async function viewTasmi(el) {
         ui();
       }
     };
-    // المتصفح يوقف الاستماع بعد صمت: نعيد تشغيله ما دام الطالب لم يوقفه
-    rec.onend = () => {
-      if (listening) {
-        anchor = pos;
-        try { rec.start(); } catch { setTimeout(() => listening && startRec(), 300); }
-      }
-    };
+    // المتصفح يوقف الاستماع وحده بعد صمت أو مدة: نعيد تشغيله فورًا ما دام الطالب لم يوقفه
+    rec.onend = () => { if (listening) setTimeout(() => listening && startRec(), 60); };
     try {
       rec.start();
-      listening = true;
-    } catch (err) {
-      toast(err.message, true);
+      if (!listening) { listening = true; keepAwake(true); ui(); }
+    } catch {
+      setTimeout(() => listening && startRec(), 400);
     }
-    ui();
   };
   const stopRec = () => {
     listening = false;
-    try { rec?.stop(); } catch {}
+    keepAwake(false);
+    try { rec?.abort(); } catch {}
     ui();
   };
   const ui = () => {
     $('#ts-mic').classList.toggle('on', listening);
     $('#ts-mic').setAttribute('aria-label', listening ? 'إيقاف' : 'ابدأ التلاوة');
-    render();
   };
+  // عند الرجوع إلى التطبيق بعد إطفاء الشاشة: نعيد الاستماع وقفل الشاشة
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && listening) { keepAwake(true); try { rec?.abort(); } catch {} } });
 
-  $('#ts-mic').addEventListener('click', () => (listening ? stopRec() : startRec()));
+  $('#ts-mic').addEventListener('click', () => (listening ? stopRec() : (listening = true, keepAwake(true), ui(), startRec())));
   $('#ts-hint').addEventListener('click', () => {
     if (pos >= D.tokens.length) return toast('خُتم المصحف 🌟');
     st.set(pos, 3);
+    const k = pos;
     pos += 1;
-    anchor = pos;
-    if (listening) { try { rec.stop(); } catch {} }
+    sess = { anchor: pos, off: sess.len, len: sess.len };
     save();
-    const np = tsPageOf(Math.min(pos, D.tokens.length - 1));
-    if (np !== page) page = np;
-    render();
+    if (tsPageOf(pos) !== page) { page = tsPageOf(pos); render(); } else paint([k]);
   });
   $('#ts-reset').addEventListener('click', () => {
     const P = tsPage(page);
@@ -319,13 +387,11 @@ async function viewTasmi(el) {
   });
   $('#ts-sura').addEventListener('change', (e) => {
     const v = D.verses.find((x) => x.s === Number(e.target.value) && x.a === 1);
-    if (listening) stopRec();
     goTo(v.first);
   });
   $('#ts-here').addEventListener('click', () => {
     const P = tsPage(page);
     const first = P.lines.flatMap((L) => L.items).find((it) => it.t);
-    if (listening) stopRec();
     if (first) goTo(first.t.v.first + first.t.i);
   });
   $('#ts-prev').addEventListener('click', () => { if (page > 1) { page--; render(); } });
@@ -333,14 +399,12 @@ async function viewTasmi(el) {
   // الضغط على كلمة: نبدأ التسميع منها
   $('#ts-page').addEventListener('click', (e) => {
     const w = e.target.closest('[data-k]');
-    if (!w) return;
-    if (listening) stopRec();
-    goTo(Number(w.dataset.k));
+    if (w) goTo(Number(w.dataset.k));
   });
-  // للتجربة الآلية فقط: محاكاة ما يسمعه الهاتف
-  window.tsSimulate = (text, fresh) => { listening = true; if (fresh) anchor = pos; onHeard(text); };
-  window.tsStats = () => { const c = { on: 0, miss: 0, hint: 0 }; for (const v of st.values()) c[v === 1 ? 'on' : v === 2 ? 'miss' : 'hint']++; return c; };
-  window.addEventListener('hashchange', () => { listening = false; try { rec?.stop(); } catch {} }, { once: true });
+  // للتجربة الآلية فقط: محاكاة ما يسمعه الهاتف (fresh: جلسة استماع جديدة)
+  window.tsSimulate = (text, fresh) => { listening = true; if (fresh) sess = { anchor: pos, off: 0, len: 0 }; onHeard(text); };
+  window.tsStats = () => { const c = { on: 0, miss: 0, hint: 0 }; for (const v of st.values()) c[v === 1 ? 'on' : v === 2 ? 'miss' : 'hint']++; return { ...c, pos, page }; };
+  window.addEventListener('hashchange', () => { listening = false; keepAwake(false); try { rec?.abort(); } catch {} }, { once: true });
   window.addEventListener('resize', fit);
   render();
 }

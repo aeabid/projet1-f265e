@@ -50,3 +50,13 @@
   .ts-mushaf { background: #f8f3e6; }
 }
 .ts-line { height: 1.95em; }
+
+/* وضوح أكبر: خط أكبر وأغمق، وإطار أنحف يترك مساحة للنص */
+.ts-mushaf { padding: 4px; outline-width: 3px; outline-offset: -7px; margin-inline: -8px; }
+.ts-lines { padding: 2px 8px 0; }
+.ts-line { height: 2em; font-size: clamp(15px, 5.2vw, 26px); color: #000; gap: .22em; }
+.ts-basmala { font-size: clamp(15px, 5.2vw, 26px); color: #000; }
+.ts-w { background: linear-gradient(#e6eeea, #e6eeea) center 64% / 100% 30% no-repeat; }
+.ts-w.cur { background: linear-gradient(#e6eeea, #e6eeea) center 64% / 100% 30% no-repeat; box-shadow: none; }
+.ts-w.on { animation: tsIn .18s ease-out; }
+@keyframes tsIn { from { color: transparent; } }
