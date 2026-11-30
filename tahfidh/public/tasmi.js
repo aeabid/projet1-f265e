@@ -18,8 +18,9 @@ async function tsLoad() {
   const pages = new Map();
   for (const v of verses) for (let p = v.p1; p <= v.p2; p++) (pages.get(p) || pages.set(p, []).get(p)).push(v);
   // فهرس: كل كلمة ومواضعها في المصحف (لتحديد موضع القارئ من أي مكان)
+  // المفتاح بلا ألف: الرسم العثماني يحذف الألف أحيانًا (تَبَٰرَكَ) والإملاء يثبتها (تبارك)
   const index = new Map();
-  tokens.forEach((t, k) => (index.get(t.n) || index.set(t.n, []).get(t.n)).push(k));
+  tokens.forEach((t, k) => { const key = tsSkel(t.n); (index.get(key) || index.set(key, []).get(key)).push(k); });
   TS_DATA = { verses, tokens, pages, index };
   return TS_DATA;
 }
@@ -29,6 +30,8 @@ const tsNorm = (t) =>
     .replace(/[ءأإآؤئٱ]/g, 'ا')
     .replace(/ا+/g, 'ا')
     .replace(/[^ء-ي ]/g, '');
+
+const tsSkel = (n) => n.replace(/ا/g, '') || n;
 
 // ---------- بناء الصفحة: 15 سطرًا، وكلمات كل آية موزّعة على أسطرها ----------
 function tsPage(p) {
@@ -231,6 +234,7 @@ async function viewTasmi(el) {
     let i = start;
     const marks = [];
     let lastH = -1;
+    const hits = new Array(words.length).fill(false);
     for (let h = 0; h < words.length; h++) {
       const w = words[h];
       let found = -1;
@@ -247,8 +251,9 @@ async function viewTasmi(el) {
       marks.push([i + found, 1]);
       i += found + 1;
       lastH = h;
+      hits[h] = true;
     }
-    return { to: i, marks, tail: words.length - 1 - lastH };
+    return { to: i, marks, tail: words.length - 1 - lastH, hits };
   };
   // الاستعاذة والبسملة لا تحدّد موضعًا
   const NOISE = ['اعوذ بالله من الشيطان الرجيم', 'بسم الله الرحمن الرحيم'].map((x) => x.split(' '));
@@ -266,8 +271,8 @@ async function viewTasmi(el) {
     const real = seq.map((w, h) => [w, h]).filter(([w]) => w);
     if (real.length < 3) return null;
     const cands = new Map();
-    for (let a = 0; a < Math.min(2, real.length - 2); a++) {
-      for (const k of D.index.get(real[a][0]) || []) cands.set(k - a, a);
+    for (let a = 0; a < Math.min(4, real.length - 2); a++) {
+      for (const k of D.index.get(tsSkel(real[a][0])) || []) if (!cands.has(k - a)) cands.set(k - a, a);
     }
     let best = null;
     for (const [start] of cands) {
@@ -278,15 +283,19 @@ async function viewTasmi(el) {
       const score = matched - skipped;
       if (matched < Math.max(3, Math.ceil(real.length * 0.7))) continue;
       const dist = Math.abs(start - pos);
-      if (!best || score > best.score) best = { start, score, dist, ties: 0 };
-      else if (score === best.score) {
+      // البداية الحقيقية: أول كلمة طابقت فعلًا، وأول كلمة مسموعة طابقتها
+      const firstTok = r.marks.find(([, st_]) => st_ === 1)[0];
+      const firstH = r.hits.indexOf(true);
+      const hit = { start: firstTok, h: real[firstH][1], score, dist };
+      if (!best || score > best.score) best = { ...hit, ties: 0 };
+      else if (score === best.score && firstTok !== best.start) {
         best.ties++;
-        if (dist < best.dist) Object.assign(best, { start, dist });
+        if (dist < best.dist) Object.assign(best, hit);
       }
     }
     // عبارة تتكرر في المصحف ولم تتميّز بعد: ننتظر كلمات أكثر
     if (!best || (best.ties && real.length < 7)) return null;
-    return { start: best.start, h: real[0][1] };
+    return { start: best.start, h: best.h };
   };
 
   const onHeard = (text) => {
@@ -297,15 +306,19 @@ async function viewTasmi(el) {
     box.querySelector('span').textContent = text.trim().split(/\s+/).slice(-10).join(' ');
     const words = all.slice(sess.off);
     let r = align(words, sess.anchor);
-    // الطالب يقرأ من موضع آخر: نحدّده من المصحف كله وننقل الصفحة إليه
-    if (r.tail >= 3) {
-      const tailWords = clean(words.slice(words.length - Math.min(r.tail, 10)));
+    // الطالب يقرأ من موضع آخر: أغلب الكلمات الأخيرة لا تطابق موضعه، فنحدّده من المصحف كله وننقل الصفحة إليه
+    const recent = r.hits.slice(-8);
+    if (r.tail >= 3 || (recent.length >= 5 && recent.filter((x) => !x).length >= 4)) {
+      const tailWords = clean(words.slice(-10));
       const loc = locate(tailWords);
       if (loc && Math.abs(loc.start - pos) > 2) {
         sess = { anchor: loc.start, off: sess.off + words.length - tailWords.length + loc.h, len: sess.len };
         r = align(all.slice(sess.off), sess.anchor);
+        // الطالب يبدأ من أول الآية: نُظهرها من أولها ولو لم يلتقط الهاتف كلماتها الأولى
+        const v = D.tokens[loc.start].v;
+        for (let k = v.first; k < loc.start; k++) if (!st.has(k)) st.set(k, 1);
         pos = loc.start;
-        page = tsPageOf(pos);
+        page = tsPageOf(v.first);
         render();
       }
     }
@@ -403,6 +416,7 @@ async function viewTasmi(el) {
   });
   // للتجربة الآلية فقط: محاكاة ما يسمعه الهاتف (fresh: جلسة استماع جديدة)
   window.tsSimulate = (text, fresh) => { listening = true; if (fresh) sess = { anchor: pos, off: 0, len: 0 }; onHeard(text); };
+  window.tsDebug = { locate, clean, align, pos: () => pos };
   window.tsStats = () => { const c = { on: 0, miss: 0, hint: 0 }; for (const v of st.values()) c[v === 1 ? 'on' : v === 2 ? 'miss' : 'hint']++; return { ...c, pos, page }; };
   window.addEventListener('hashchange', () => { listening = false; keepAwake(false); try { rec?.abort(); } catch {} }, { once: true });
   window.addEventListener('resize', fit);
