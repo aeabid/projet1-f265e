@@ -1,0 +1,711 @@
+// 📖 المسمّع الذكي — واجهة الطالب: لوحته، الغرفة، الاختبارات القبلية، التسميع على المصحف
+const S = { me: null, M: null };
+
+async function boot() {
+  let who = { role: null };
+  try {
+    who = await api('GET', '/api/tasmee/whoami');
+  } catch {}
+  if (who.role === 'supervisor') return Supervisor.start(who);
+  if (who.role === 'student') return studentStart();
+  loginView();
+}
+
+function loginView() {
+  $('#app').innerHTML = `
+    <div class="login">
+      ${logoMark}
+      <h1>المسمّع الذكي</h1>
+      <p class="muted">غرفة التسميع — رواية قالون عن نافع</p>
+      <form class="card" id="lf">
+        <label>اسم المستخدم</label><input name="username" autocomplete="username" required dir="ltr">
+        <label>كلمة السر</label><input name="password" type="password" autocomplete="current-password" required dir="ltr">
+        <p class="err" id="lerr" hidden></p>
+        <button class="btn accent block" style="margin-top:1rem">دخول</button>
+      </form>
+      <p class="muted small">الحساب يُنشئه المشرف. لا يمكن الدخول إلى الغرفة إلا في موعدك وبعد أن يفتحها المشرف.</p>
+      <p class="small"><a href="/#/login">دخول المشرفين (حساب فيد)</a></p>
+    </div>`;
+  $('#lf').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api('POST', '/api/tasmee/login', { username: f.username.value, password: f.password.value });
+      studentStart();
+    } catch (err) {
+      $('#lerr').textContent = err.message;
+      $('#lerr').hidden = false;
+    }
+  };
+}
+
+async function studentStart() {
+  window.onhashchange = studentRoute;
+  loadMushaf().catch(() => {});
+  await studentRoute();
+}
+
+function studentShell(active) {
+  const s = S.me.student;
+  return `
+    <header class="top"><div class="top-in">
+      ${logoMark}
+      <div class="title">${esc(s.full_name)}<small>${esc(S.me.center)} · المسمّع الذكي</small></div>
+      <button class="icon-btn" id="logout" title="خروج">⎋</button>
+    </div>
+    <nav class="tabs">
+      <a href="#/" class="${active === 'home' ? 'on' : ''}">لوحتي</a>
+      <a href="#/mistakes" class="${active === 'mistakes' ? 'on' : ''}">أخطائي</a>
+      <a href="#/history" class="${active === 'history' ? 'on' : ''}">نشاطي</a>
+      <a href="#/read" class="${active === 'read' ? 'on' : ''}">المصحف</a>
+    </nav></header>`;
+}
+function bindShell() {
+  $('#logout').onclick = async () => {
+    await api('POST', '/api/tasmee/logout').catch(() => {});
+    location.hash = '';
+    loginView();
+  };
+}
+
+async function studentRoute() {
+  const h = location.hash || '#/';
+  try {
+    S.me = await api('GET', '/api/tasmee/me');
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) return loginView();
+    $('#app').innerHTML = `<div class="wrap"><div class="card err">${esc(e.message)}</div></div>`;
+    return;
+  }
+  if (h === '#/room') return roomEnter();
+  if (h === '#/mistakes') return mistakesView();
+  if (h === '#/history') return historyView();
+  if (h === '#/read') return readView();
+  homeView();
+}
+
+// ---------- لوحة الطالب ----------
+function homeView() {
+  const m = S.me;
+  const s = m.student;
+  const st = m.stats;
+  const memPct = pct(m.memorized_ayahs, m.total_ayahs);
+  const room = m.room
+    ? `<button class="big-cta" id="enter"><span class="mic">${micSvg}</span><span><b>الغرفة مفتوحة — ادخل الآن</b>فتح المشرف غرفة التسميع لموعدك. نبدأ باختبار أخطائك السابقة ثم التسميع.</span></button>`
+    : `<div class="card closed-room"><span class="lock">🔒</span><div><b>الغرفة مغلقة</b><div class="muted small">${
+        m.next ? `موعدك القادم: <b>${fmtDate(m.next.starts_at)}</b> (${m.next.duration_min} دقيقة). يفتح المشرف الغرفة في موعدك.` : 'لا يوجد موعد مبرمج. اتّصل بالمشرف لتحديد موعد.'
+      }</div></div></div>`;
+  const today = new Date().toISOString().slice(0, 10);
+  const hist = new Map(m.wird.history.map((x) => [x.day, x.done]));
+  const days = [...Array(14)].map((_, i) => new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10));
+  $('#app').innerHTML = `${studentShell('home')}
+  <div class="wrap">
+    ${room}
+    ${s.homework ? `<div class="card" style="border-color:var(--warn)"><h3>📌 الواجب المطلوب للحصة القادمة</h3><p style="margin:0">${esc(s.homework)}</p></div>` : ''}
+    <div class="section-title"><h2>التقدّم</h2></div>
+    <div class="grid2">
+      <div class="stat"><span class="ic">📖</span><div><div class="l">المحفوظ</div><div class="v num">${memPct}%</div></div><div class="bar"><i style="width:${memPct}%"></i></div></div>
+      <div class="stat"><span class="ic">🎯</span><div><div class="l">الإتقان</div><div class="v num">${st.score ?? '—'}${st.score != null ? '%' : ''}</div></div><div class="bar"><i style="width:${st.score || 0}%"></i></div></div>
+      <div class="stat"><span class="ic">⏱️</span><div><div class="l">وقت التسميع</div><div class="v num">${fmtDuration(st.seconds)}</div></div></div>
+      <div class="stat"><span class="ic">🎙️</span><div><div class="l">آيات مسمّعة</div><div class="v num">${st.ayahs.toLocaleString('ar')}</div></div></div>
+    </div>
+    <div class="card">
+      <div class="row between"><h3 style="margin:0">ورد اليوم</h3><span class="muted small">${fmtDate(today, false)}</span></div>
+      ${s.daily_wird ? `<div class="check ${m.wird.done ? 'on' : ''}" id="wird" style="margin-top:.6rem"><span class="box">${m.wird.done ? '✓' : ''}</span><span>${esc(s.daily_wird)}</span></div>
+        <div class="dots" title="آخر 14 يومًا">${days.map((d) => `<i class="${hist.get(d) ? 'on' : ''}" title="${d}"></i>`).join('')}</div>`
+        : '<p class="muted small" style="margin:.4rem 0 0">لم يحدّد المشرف وردًا يوميًا بعد.</p>'}
+      ${!m.wird.done && s.daily_wird ? '<p class="small" style="color:var(--warn);margin:.5rem 0 0">🔔 لا تنسَ وردك اليوم، وراجع محفوظك السابق.</p>' : ''}
+    </div>
+    ${s.weekly_goal || s.monthly_goal ? `<div class="grid2">
+      ${s.weekly_goal ? `<div class="card" style="margin:0"><div class="muted small">🎯 هدف الأسبوع</div><b>${esc(s.weekly_goal)}</b></div>` : ''}
+      ${s.monthly_goal ? `<div class="card" style="margin:0"><div class="muted small">🗓️ هدف الشهر</div><b>${esc(s.monthly_goal)}</b></div>` : ''}</div>` : ''}
+    <div class="grid3 keep" style="margin-top:1rem">
+      <a class="stat plain" href="#/mistakes"><div class="v num" style="color:var(--danger)">${st.weak_active}</div><div class="l">أخطاء أراجعها</div></a>
+      <div class="stat plain"><div class="v num" style="color:var(--accent-dark)">${st.weak_mastered}</div><div class="l">أخطاء تجاوزتها</div></div>
+      <div class="stat plain"><div class="v num">${st.attended}</div><div class="l">حصص حضرتها</div></div>
+    </div>
+    ${m.last ? `<div class="section-title"><h2>آخر نشاط</h2><a href="#/history">الكل</a></div>
+      <div class="card"><div class="row between"><b>${m.last.kind === 'main' ? `تسميع: ${esc(m.last.label)}` : esc(m.last.label)}</b>${m.last.score != null ? `<span class="pill">${m.last.score}%</span>` : ''}</div>
+      <div class="muted small">${fmtDate(m.last.started_at)} · ${fmtDuration(m.last.duration_s)} · ${m.last.ayahs_read} آية · ${m.last.errors} خطأ</div></div>` : ''}
+    <div class="section-title"><h2>المواعيد</h2></div>
+    <div class="card"><div class="list">${m.upcoming.length ? m.upcoming.map((a) => `<div class="it"><span>📅</span><div class="grow"><b>${fmtDate(a.starts_at)}</b><span class="muted small">${a.duration_min} دقيقة</span></div>
+      <button class="btn ghost small" data-cancel="${a.id}" data-at="${a.starts_at}">إلغاء</button></div>`).join('') : '<p class="muted">لا مواعيد قادمة.</p>'}</div></div>
+    <div class="section-title"><h2>الأوسمة</h2></div>
+    <div class="badges">${m.badges.length ? m.badges.map((b) => `<div class="badge"><div class="em">${BADGE_AR[b.kind]?.[0] || '🏅'}</div><b class="small">${esc(BADGE_AR[b.kind]?.[1] || b.note || 'وسام')}</b><small>${esc(b.period)}</small></div>`).join('')
+      : '<div class="badge"><div class="em" style="opacity:.35">⭐</div><small>أتقن وواظب لتنال وسام نجم الأسبوع</small></div>'}</div>
+    <p class="muted small" style="margin-top:2rem;text-align:center">${esc(Quran ? 'رواية قالون عن نافع — نص مجمع الملك فهد' : '')}</p>
+  </div>`;
+  bindShell();
+  $('#enter')?.addEventListener('click', () => (location.hash = '#/room'));
+  $('#wird')?.addEventListener('click', async () => {
+    await api('PUT', '/api/tasmee/me/wird', { done: !m.wird.done });
+    toast(m.wird.done ? 'أُلغي التسجيل' : 'بارك الله فيك! سُجّل وردك اليوم ✓');
+    studentRoute();
+  });
+  $$('[data-cancel]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const late = new Date(b.dataset.at) - Date.now() < 24 * 3600 * 1000;
+      dialog({
+        title: 'إلغاء الموعد',
+        body: `${late ? '<p class="pill warn">⚠️ بقي أقل من 24 ساعة على الموعد: سيُسجَّل «إلغاء متأخر».</p>' : '<p class="muted small">الإلغاء قبل 24 ساعة على الأقل من الموعد.</p>'}
+          <label>سبب الإلغاء (إجباري)</label><textarea name="reason" rows="3" required></textarea>`,
+        ok: 'إلغاء الموعد',
+        cancel: 'رجوع',
+        danger: true,
+        onOk: async (f) => {
+          await api('POST', `/api/tasmee/me/appointments/${b.dataset.cancel}/cancel`, { reason: f.reason.value });
+          toast('أُلغي الموعد وأُعلم المشرف');
+          studentRoute();
+        },
+      });
+    })
+  );
+}
+
+// ---------- أخطائي (الذاكرة الذكية) ----------
+async function mistakesView() {
+  const [{ weak }, M] = await Promise.all([api('GET', '/api/tasmee/me/mistakes'), loadMushaf()]);
+  const active = weak.filter((w) => w.status === 'active');
+  const done = weak.filter((w) => w.status === 'mastered');
+  const item = (w) => {
+    const a = M.ayahs[w.ayah - 1];
+    const ctx = a.words.map((x, i) => (i === w.word ? `<b style="color:${w.status === 'active' ? 'var(--danger)' : 'var(--accent-dark)'}">${esc(x)}</b>` : esc(x))).join(' ');
+    return `<div class="it" style="display:block"><div class="row between"><b>${esc(M.ref(w.ayah))}</b>
+      <span class="pill ${w.status === 'active' ? 'red' : ''}">${w.status === 'active' ? `${esc(KIND_AR[w.kind])} · ${w.count}×` : '✓ أتقنته'}</span></div>
+      <div class="q" style="margin-top:.3rem">${ctx}</div>
+      <div class="muted small">نجح في إعادة الاختبار ${w.retest_pass} · لم ينجح ${w.retest_fail}</div></div>`;
+  };
+  $('#app').innerHTML = `${studentShell('mistakes')}
+  <div class="wrap">
+    <div class="card" style="background:var(--soft);border:0"><b>🧠 الذاكرة الذكية</b><p class="small" style="margin:.3rem 0 0">كل خطأ تقع فيه يُحفظ هنا، وقبل كل حصة يختبرك المسمّع فيه. إذا قرأته صحيحًا مرّتين متتاليتين يُعتبر متقنًا، وإن عدت إليه يرجع إلى المراجعة.</p></div>
+    <div class="section-title"><h2>ما زلت أراجعها <span class="pill red">${active.length}</span></h2></div>
+    <div class="card"><div class="list">${active.map(item).join('') || '<p class="muted">لا أخطاء تنتظر المراجعة. ما شاء الله!</p>'}</div></div>
+    <div class="section-title"><h2>تجاوزتها <span class="pill">${done.length}</span></h2></div>
+    <div class="card"><div class="list">${done.map(item).join('') || '<p class="muted">—</p>'}</div></div>
+  </div>`;
+  bindShell();
+}
+
+async function historyView() {
+  const { recitations } = await api('GET', '/api/tasmee/me/history');
+  $('#app').innerHTML = `${studentShell('history')}
+  <div class="wrap"><div class="card"><div class="list">${recitations
+    .map((r) => `<div class="it"><span class="stat ic" style="border:0;padding:0">${r.kind === 'main' ? '🎙️' : '🧩'}</span><div class="grow"><b>${esc(REC_KIND_AR[r.kind])}: ${esc(r.label)}</b>
+      <span class="muted small">${fmtDate(r.started_at)} · ${fmtDuration(r.duration_s)} · ${r.ayahs_read} آية · ${r.errors} خطأ${r.repeats ? ` · ${r.repeats} إعادة` : ''}</span></div>
+      <span class="pill ${r.score != null && r.score < 80 ? 'warn' : ''}">${r.score ?? '—'}%</span></div>`)
+    .join('') || '<p class="muted">لا نشاط بعد.</p>'}</div></div></div>`;
+  bindShell();
+}
+
+// المصحف للمراجعة الحرّة (دون تسميع)
+async function readView() {
+  const M = await loadMushaf();
+  $('#app').innerHTML = `${studentShell('read')}
+    <div class="wrap"><div class="card"><label>السورة</label><select id="rs">${M.suras.map((s) => `<option value="${s.n}">${s.n}. ${esc(s.name)}</option>`).join('')}</select></div>
+    <div id="rt" class="card" style="background:var(--mushaf)"></div></div>`;
+  bindShell();
+  const show = () => {
+    const [a, b] = M.range.sura(Number($('#rs').value));
+    $('#rt').innerHTML = mushafHtml(M, a, b, { wordIndex: false });
+  };
+  $('#rs').onchange = show;
+  show();
+}
+
+// ---------- الغرفة ----------
+async function roomEnter() {
+  let plan;
+  try {
+    plan = await api('POST', '/api/tasmee/me/enter');
+  } catch (e) {
+    $('#app').innerHTML = `${studentShell('home')}<div class="wrap"><div class="card closed-room"><span class="lock">🔒</span><div><b>لا يمكن الدخول</b><p class="muted" style="margin:0">${esc(e.message)}</p></div></div><a class="btn ghost" href="#/">رجوع</a></div>`;
+    bindShell();
+    return;
+  }
+  const M = (S.M = await loadMushaf());
+  S.plan = plan;
+  // مراقبة الغرفة: إن أغلقها المشرف تتوقّف الحصة
+  clearInterval(S.roomTimer);
+  S.roomTimer = setInterval(async () => {
+    try {
+      const { open } = await api('GET', '/api/tasmee/me/room');
+      if (!open) {
+        clearInterval(S.roomTimer);
+        S.closed = true;
+        S.onClosed?.();
+      }
+    } catch {}
+  }, 30000);
+  S.closed = false;
+  // الاختبارات القبلية: الأخطاء السابقة ← المتشابهات ← عشوائي
+  const memIds = [];
+  for (const n of plan.memorized || []) {
+    const [a, b] = M.range.sura(n);
+    for (let id = a; id <= b; id++) memIds.push(id);
+  }
+  const tests = [];
+  for (const w of plan.weak) tests.push({ kind: 'weak', ayah: w.ayah, word: w.word, expected: w.expected, count: w.count });
+  const groups = M.similarGroups(memIds).sort(() => Math.random() - 0.5);
+  for (const g of groups.slice(0, plan.tests.similar || 0)) tests.push({ kind: 'similar', ayah: g[Math.floor(Math.random() * g.length)], group: g });
+  const pool = memIds.filter((id) => M.ayahs[id - 1].aya > 1 || id > 1);
+  for (let k = 0; k < (plan.tests.random || 0) && pool.length; k++) tests.push({ kind: 'random', ayah: pool[Math.floor(Math.random() * pool.length)] });
+  if (tests.length) testsIntro(tests);
+  else chooseSegment();
+}
+
+function testsIntro(tests) {
+  const n = (k) => tests.filter((t) => t.kind === k).length;
+  $('#app').innerHTML = `${studentShell('home')}<div class="wrap">
+    <div class="card test-card">
+      <div style="font-size:2.6rem">🧩</div>
+      <h2>قبل أن نبدأ</h2>
+      <p class="muted">لا نبدأ من الصفر: نختبرك أولًا فيما أخطأت فيه سابقًا وفي محفوظك.</p>
+      <div class="steps">${n('weak') ? `<span>الأخطاء السابقة (${n('weak')})</span>` : ''}${n('similar') ? `<span>المتشابهات (${n('similar')})</span>` : ''}${n('random') ? `<span>اختبار عشوائي (${n('random')})</span>` : ''}<span>التسميع</span></div>
+      ${S.plan.homework ? `<p class="small">📌 الواجب لهذه الحصة: <b>${esc(S.plan.homework)}</b></p>` : ''}
+      <button class="btn accent block" id="go">ابدأ الاختبار</button>
+    </div></div>`;
+  bindShell();
+  $('#go').onclick = (e) => {
+    // نقرة واحدة فقط (الزرّ يبقى تحت شاشة التسميع)
+    e.currentTarget.disabled = true;
+    runTests(tests);
+  };
+}
+
+async function runTests(tests) {
+  const M = S.M;
+  const results = { weak: [], similar: [], random: [] };
+  const mistakes = { weak: [], similar: [], random: [] };
+  const time = { weak: 0, similar: 0, random: 0 };
+  for (let k = 0; k < tests.length; k++) {
+    if (S.closed) break;
+    const t = tests[k];
+    const a = M.ayahs[t.ayah - 1];
+    let cue;
+    let prompt;
+    let startWord = 0;
+    if (t.kind === 'weak') {
+      // نُظهر ما قبل الكلمة التي أخطأ فيها، ويكمل الطالب الآية
+      startWord = Math.max(0, t.word - 3);
+      prompt = `أخطأت هنا ${t.count} ${t.count > 1 ? 'مرات' : 'مرة'}: أكمل الآية من الموضع المظلّل`;
+      cue = startWord ? `… ${a.words.slice(0, startWord).join(' ')}` : '';
+    } else {
+      const prev = t.ayah > 1 && a.aya > 1 ? M.ayahs[t.ayah - 2] : null;
+      prompt = t.kind === 'similar' ? 'انتبه للمتشابه: اقرأ الآية التي تلي هذا الموضع' : 'اقرأ الآية التي تلي هذا الموضع';
+      cue = prev ? `… ${prev.words.slice(-5).join(' ')} ${Quran.arNum(prev.aya)}` : `بداية سورة ${M.suras[a.sura - 1].name}`;
+    }
+    const r = await recite({
+      from: t.ayah,
+      to: t.ayah,
+      startWord,
+      title: `${REC_KIND_AR[t.kind]} · ${k + 1}/${tests.length}`,
+      subtitle: `${M.ref(t.ayah)}`,
+      prompt,
+      cue,
+      test: true,
+      // ينتهي اختبار الخطأ السابق بمجرّد تجاوز الموضع
+      stopWhen: t.kind === 'weak' ? (snap) => snap.pos > t.word + 1 || snap.done : null,
+    });
+    if (!r) continue;
+    let passed;
+    if (t.kind === 'weak') passed = !r.raw.some((m) => m.ayah === t.ayah && m.word === t.word && m.kind !== 'uncertain') && r.reached > t.word && !r.gaveUp;
+    else passed = r.result.errors === 0 && !r.gaveUp && r.done;
+    results[t.kind].push({ kind: t.kind, ayah: t.ayah, word: t.kind === 'weak' ? t.word : 0, passed });
+    mistakes[t.kind].push(...r.result.mistakes);
+    time[t.kind] += r.seconds;
+    await testFeedback(t, passed, r);
+  }
+  for (const kind of ['weak', 'similar', 'random']) {
+    if (!results[kind].length) continue;
+    const ids = results[kind].map((x) => x.ayah);
+    await api('POST', '/api/tasmee/me/recitations', {
+      kind,
+      from_ayah: Math.min(...ids),
+      to_ayah: Math.min(Math.max(...ids), Math.min(...ids) + 700),
+      label: `${REC_KIND_AR[kind]} (${results[kind].filter((x) => x.passed).length}/${results[kind].length})`,
+      duration_s: Math.round(time[kind]),
+      ayahs_read: Math.min(results[kind].length, Math.max(...ids) - Math.min(...ids) + 1),
+      words_total: 0,
+      mistakes: mistakes[kind].filter((m) => m.ayah >= Math.min(...ids) && m.ayah <= Math.min(...ids) + 700),
+      tests: results[kind],
+    }).catch((e) => toast(e.message));
+  }
+  if (S.closed) return roomClosed();
+  const all = Object.values(results).flat();
+  $('#app').innerHTML = `${studentShell('home')}<div class="wrap"><div class="card test-card">
+    <div style="font-size:2.6rem">${all.every((x) => x.passed) ? '🌟' : '💪'}</div>
+    <h2>نتيجة الاختبار: ${all.filter((x) => x.passed).length} من ${all.length}</h2>
+    <p class="muted">${all.every((x) => x.passed) ? 'ممتاز! أتقنت المواضع السابقة.' : 'المواضع التي لم تنجح فيها تبقى في برنامج المراجعة، وسنعيدها في الحصة القادمة.'}</p>
+    <button class="btn accent block" id="go">ننتقل إلى التسميع</button></div></div>`;
+  bindShell();
+  $('#go').onclick = chooseSegment;
+}
+
+function testFeedback(t, passed, r) {
+  return new Promise((resolve) => {
+    const M = S.M;
+    const a = M.ayahs[t.ayah - 1];
+    const similar = t.group?.filter((id) => id !== t.ayah) || [];
+    const d = dialog({
+      title: passed ? '✓ أحسنت' : '✗ تحتاج مراجعة',
+      body: `<p class="muted small">${esc(M.ref(t.ayah))}</p>
+        <div class="q" style="line-height:2.1">${a.words.map((w, i) => (t.kind === 'weak' && i === t.word ? `<b style="color:${passed ? 'var(--accent-dark)' : 'var(--danger)'}">${esc(w)}</b>` : esc(w))).join(' ')}</div>
+        ${similar.length ? `<p class="small" style="margin-top:.8rem"><b>المواضع المتشابهة:</b></p>${similar
+          .slice(0, 4)
+          .map((id) => `<div class="small"><span class="muted">${esc(M.ref(id))}:</span> <span class="q">${esc(M.ayahs[id - 1].words.slice(0, 7).join(' '))} …</span></div>`)
+          .join('')}` : ''}`,
+      ok: 'التالي',
+      cancel: '',
+      onOk: () => {},
+    });
+    $('#dlg-cancel').hidden = true;
+    d.addEventListener('close', () => {
+      $('#dlg-cancel').hidden = false;
+      resolve();
+    }, { once: true });
+  });
+}
+
+// اختيار المقطع: سورة، حزب، ربع، جزء، صفحة
+function chooseSegment() {
+  if (S.closed) return roomClosed();
+  const M = S.M;
+  const last = S.me.last_main || null;
+  const cont = last && last.to_ayah < M.ayahs.length ? last.to_ayah + 1 : null;
+  const opt = (n, label) => `<option value="${n}">${label}</option>`;
+  $('#app').innerHTML = `${studentShell('home')}<div class="wrap">
+    <div class="card">
+      <h2>ماذا ستسمّع؟</h2>
+      ${cont ? `<button class="btn ghost block" id="cont" style="margin-bottom:.8rem">↩︎ أكمل من حيث توقفت: ${esc(M.ref(cont))}</button>` : ''}
+      <div class="seg" id="seg">${[['sura', 'سورة'], ['hizb', 'حزب'], ['quarter', 'ربع'], ['juz', 'جزء'], ['page', 'صفحة']].map(([k, l], i) => `<button type="button" data-k="${k}" class="${i ? '' : 'on'}">${l}</button>`).join('')}</div>
+      <div id="pick"></div>
+      <label class="check" style="margin-top:1rem" id="hidebox"><span class="box">✓</span><span>إخفاء الآيات (تظهر الكلمات عند قراءتها)</span></label>
+      <button class="btn accent block" id="start" style="margin-top:1rem">${micSvg.replace('<svg', '<svg width="22" height="22"')} ابدأ التسميع</button>
+      <button class="btn ghost block" id="leave" style="margin-top:.6rem">إنهاء الحصة والخروج من الغرفة</button>
+    </div></div>`;
+  bindShell();
+  let kind = 'sura';
+  let hide = true;
+  const render = () => {
+    const p = $('#pick');
+    if (kind === 'sura') {
+      p.innerHTML = `<label>السورة</label><select id="v">${M.suras.map((s) => opt(s.n, `${s.n}. ${esc(s.name)} (${s.count})`)).join('')}</select>
+        <div class="grid2"><div><label>من الآية</label><input id="f" type="number" min="1" value="1" inputmode="numeric"></div><div><label>إلى الآية</label><input id="t" type="number" min="1" inputmode="numeric"></div></div>`;
+      const sync = () => {
+        const s = M.suras[Number($('#v').value) - 1];
+        $('#t').max = $('#f').max = s.count;
+        $('#t').value = s.count;
+      };
+      $('#v').onchange = sync;
+      sync();
+    } else if (kind === 'hizb') p.innerHTML = `<label>الحزب</label><select id="v">${[...Array(60)].map((_, i) => opt(i + 1, `الحزب ${i + 1} — ${esc(M.ref(M.range.hizb(i + 1)[0]))}`)).join('')}</select>`;
+    else if (kind === 'quarter') p.innerHTML = `<label>الربع</label><select id="v">${M.quarters.map((id, q) => opt(q, `${M.hizbLabel(q)} — ${esc(M.ref(id))}`)).join('')}</select>`;
+    else if (kind === 'juz') p.innerHTML = `<label>الجزء</label><select id="v">${[...Array(30)].map((_, i) => opt(i + 1, `الجزء ${i + 1} — ${esc(M.ref(M.range.juz(i + 1)[0]))}`)).join('')}</select>`;
+    else p.innerHTML = `<label>الصفحة (1–604)</label><div class="grid2"><input id="v" type="number" min="1" max="604" value="1" inputmode="numeric"><input id="t" type="number" min="1" max="604" placeholder="إلى صفحة (اختياري)" inputmode="numeric"></div>`;
+  };
+  $$('#seg button').forEach((b) => (b.onclick = () => {
+    $$('#seg button').forEach((x) => x.classList.toggle('on', x === b));
+    kind = b.dataset.k;
+    render();
+  }));
+  render();
+  $('#hidebox').classList.add('on');
+  $('#hidebox').onclick = () => {
+    hide = !hide;
+    $('#hidebox').classList.toggle('on', hide);
+    $('#hidebox .box').textContent = hide ? '✓' : '';
+  };
+  const go = (from, to, label) => mainRecitation(from, to, label, hide);
+  $('#cont')?.addEventListener('click', () => {
+    const a = M.ayahs[cont - 1];
+    go(cont, Math.min(M.suras[a.sura - 1].end, cont + 19), null);
+  });
+  $('#start').onclick = () => {
+    const v = Number($('#v').value);
+    let from;
+    let to;
+    let label = null;
+    if (kind === 'sura') {
+      const s = M.suras[v - 1];
+      const f = Math.min(Math.max(Number($('#f').value) || 1, 1), s.count);
+      const t = Math.min(Math.max(Number($('#t').value) || s.count, f), s.count);
+      [from, to] = [s.start + f - 1, s.start + t - 1];
+    } else if (kind === 'page') {
+      const p1 = Math.min(Math.max(v || 1, 1), 604);
+      const p2 = Math.min(Math.max(Number($('#t').value) || p1, p1), 604);
+      [from, to] = [M.range.page(p1)[0], M.range.page(p2)[1]];
+      label = `الصفحة ${p1}${p2 > p1 ? `–${p2}` : ''}`;
+    } else {
+      [from, to] = M.range[kind](v);
+      label = kind === 'quarter' ? M.hizbLabel(v) : kind === 'hizb' ? `الحزب ${v}` : `الجزء ${v}`;
+    }
+    go(from, to, label);
+  };
+  $('#leave').onclick = leaveRoom;
+}
+
+async function leaveRoom() {
+  clearInterval(S.roomTimer);
+  await api('POST', '/api/tasmee/me/leave').catch(() => {});
+  toast('بارك الله فيك. انتهت حصتك.');
+  location.hash = '#/';
+}
+function roomClosed() {
+  clearInterval(S.roomTimer);
+  $('#app').innerHTML = `${studentShell('home')}<div class="wrap"><div class="card closed-room"><span class="lock">🔒</span><div><b>أغلق المشرف الغرفة</b><p class="muted" style="margin:0">انتهى وقت حصتك. حُفظ كل ما سمّعته.</p></div></div><a class="btn ghost" href="#/">لوحتي</a></div>`;
+  bindShell();
+}
+
+// المقاطع الطويلة تُقسَّم: الحزب أو الجزء كاملًا في نفس الشاشة، والحفظ في النهاية
+async function mainRecitation(from, to, label, hide) {
+  const r = await recite({ from, to, title: label || S.M.ref(from), subtitle: label ? S.M.ref(from) : `إلى ${S.M.ref(to)}`, hide, record: S.me.save_audio });
+  if (!r) return chooseSegment();
+  const M = S.M;
+  const res = r.result;
+  // آخر آية قرأها فعلًا
+  const lastRead = Math.max(from, ...r.words.filter((w, i) => r.state[i]).map((w) => w.ayah));
+  let saved = null;
+  if (res.words_total > 0) {
+    try {
+      saved = await api('POST', '/api/tasmee/me/recitations', {
+        kind: 'main', from_ayah: from, to_ayah: lastRead, label: label && lastRead === to ? label : null,
+        duration_s: Math.round(r.seconds), ayahs_read: res.ayahs_read, words_total: res.words_total,
+        repeats: res.repeats, repeat_map: res.repeat_map, mistakes: res.mistakes, audio: r.audio || undefined,
+      });
+      S.me.last_main = { to_ayah: lastRead };
+    } catch (e) {
+      toast(e.message, 5000);
+    }
+  }
+  if (S.closed) return roomClosed();
+  const real = res.mistakes.filter((m) => m.kind !== 'uncertain');
+  $('#app').innerHTML = `${studentShell('home')}<div class="wrap">
+    <div class="card test-card"><div style="font-size:2.4rem">${!real.length ? '🌟' : real.length <= 2 ? '👍' : '💪'}</div>
+      <h2>${esc(label || M.ref(from))}</h2>
+      <div class="grid4" style="margin:1rem 0">
+        <div class="stat plain"><div class="v num">${res.ayahs_read}</div><div class="l">آية</div></div>
+        <div class="stat plain"><div class="v num" style="color:${real.length ? 'var(--danger)' : 'var(--accent-dark)'}">${real.length}</div><div class="l">خطأ</div></div>
+        <div class="stat plain"><div class="v num">${saved?.score ?? (res.words_total ? Math.max(0, Math.round(100 * (1 - real.length / res.words_total))) : '—')}%</div><div class="l">الإتقان</div></div>
+        <div class="stat plain"><div class="v num">${res.repeats}</div><div class="l">إعادة</div></div>
+      </div>
+      <p class="muted small">المدة ${fmtDuration(r.seconds)}${res.mistakes.length > real.length ? ` · ${res.mistakes.length - real.length} موضع أُحيل إلى المشرف للمراجعة` : ''}</p>
+    </div>
+    ${real.length ? `<div class="card"><h3>الأخطاء والتصحيح</h3><div class="list">${real.map((m) => `<div class="it"><span class="pill red">${esc(KIND_AR[m.kind])}</span><div class="grow"><span class="muted small">${esc(M.ref(m.ayah))}</span>
+      <div><span class="q" style="color:var(--accent-dark)">${esc(m.expected || '')}</span>${m.heard && m.kind === 'wrong' ? ` <span class="muted small">— سُمع: ${esc(m.heard)}</span>` : ''}</div></div></div>`).join('')}</div>
+      <p class="muted small">هذه المواضع حُفظت في ذاكرتك، وسيختبرك المسمّع فيها في الحصة القادمة.</p></div>` : ''}
+    <button class="btn accent block" id="again">مقطع جديد</button>
+    <button class="btn ghost block" id="leave" style="margin-top:.6rem">إنهاء الحصة</button></div>`;
+  bindShell();
+  $('#again').onclick = chooseSegment;
+  $('#leave').onclick = leaveRoom;
+}
+
+// ---------- شاشة التسميع على المصحف ----------
+// ترجع { result, raw, state, words, seconds, reached, done, gaveUp, audio } أو null إن خرج دون قراءة
+function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = true, test = false, stopWhen = null, record = false }) {
+  return new Promise((resolve) => {
+    const M = S.M;
+    const sess = Quran.createSession(M, from, to, { startWord });
+    const manual = !Listener.supported();
+    let hidden = hide;
+    let started = null;
+    let elapsed = 0;
+    let tick = null;
+    let finished = false;
+    let gaveUp = false;
+    let listener = null;
+    let recorder = null;
+    const room = document.createElement('div');
+    room.className = 'room';
+    room.innerHTML = `
+      <div class="room-head">
+        <button class="icon-btn" id="r-back" title="رجوع">→</button>
+        <div class="info"><b>${esc(title || '')}</b><small>${esc(subtitle || '')} · قالون عن نافع</small></div>
+        <button class="icon-btn" id="r-eye" title="إظهار/إخفاء الآيات">${hidden ? '🙈' : '👁️'}</button>
+      </div>
+      <div class="mushaf"><div class="mushaf-in">
+        ${prompt ? `<div class="card test-card" style="margin-top:.6rem"><b>${esc(prompt)}</b>${cue ? `<div class="cue">${esc(cue)}</div>` : ''}</div>` : ''}
+        <div id="r-text" class="${hidden ? 'hide-text' : ''}">${mushafHtml(M, from, to)}</div>
+      </div></div>
+      <div class="dock">
+        <div class="alert-bar" id="r-alert" hidden></div>
+        <div class="interim" id="r-interim">${manual ? 'متصفحك لا يدعم الاستماع الآلي: وضع التسميع الذاتي (اضغط ✓ لكل كلمة قرأتها، ✗ إن أخطأت)' : 'اضغط على الميكروفون وابدأ القراءة'}</div>
+        <div class="dock-in">
+          <div class="tools">
+            <span class="rec-time" id="r-time" hidden><i></i><span>00:00</span></span>
+            <button class="chip-btn" id="r-err">الأخطاء <span class="cnt" id="r-cnt" hidden>0</span></button>
+            <button class="chip-btn round" id="r-hint" title="لم أتذكّر: أظهر الكلمة">💡</button>
+            ${manual ? '<button class="chip-btn round" id="r-ok" title="قرأتها صحيحة">✓</button><button class="chip-btn round" id="r-bad" title="أخطأت">✗</button>' : ''}
+            ${test ? '<button class="chip-btn" id="r-giveup">لا أعرف</button>' : ''}
+            <button class="chip-btn" id="r-finish" hidden>إنهاء ✓</button>
+          </div>
+          <button class="fab" id="r-mic" aria-label="ابدأ">${manual ? '<span style="font-size:1.6rem">▶</span>' : micSvg}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(room);
+    document.body.style.overflow = 'hidden';
+    const spans = $$('.w', room);
+    const ayEls = new Map($$('.ay', room).map((el) => [Number(el.dataset.ayah), el]));
+    // الكلمات قبل موضع البداية (اختبار خطأ سابق) تظهر خافتة
+    for (let i = 0; i < startWord; i++) spans[i]?.classList.add('prev');
+
+    let snap = sess.snapshot();
+    const paint = (previewPos = null) => {
+      snap = sess.snapshot();
+      snap.state.forEach((st, i) => {
+        const el = spans[i];
+        if (!el || i < startWord) return;
+        el.classList.toggle('ok', st === 'ok' || (previewPos !== null && i < previewPos && !st));
+        el.classList.toggle('bad', st === 'wrong' || st === 'skip' || st === 'order');
+        el.classList.toggle('corr', st === 'corrected');
+        el.classList.toggle('rev', st === 'revealed');
+        el.classList.toggle('next', i === snap.pos);
+      });
+      const unsure = new Set(sess.mistakes.filter((m) => m.kind === 'uncertain').map((m) => m.i));
+      spans.forEach((el, i) => el.classList.toggle('unsure', unsure.has(i)));
+      const cur = sess.words[Math.min(snap.pos, sess.words.length - 1)]?.ayah;
+      ayEls.forEach((el, id) => el.classList.toggle('cur', id === cur && started !== null));
+      const n = sess.mistakes.filter((m) => m.kind !== 'uncertain').length;
+      $('#r-cnt', room).textContent = n;
+      $('#r-cnt', room).hidden = !n;
+      // تنبيه الخطأ: الكلمة الصحيحة وفرصة لإعادة القراءة
+      const al = $('#r-alert', room);
+      if (snap.awaiting) {
+        const w = sess.words[snap.awaiting.at];
+        al.hidden = false;
+        al.className = 'alert-bar';
+        al.innerHTML = `<div class="row between"><b>${snap.awaiting.kind === 'skip' ? '⚠️ أسقطت كلمة' : '⚠️ خطأ'}</b><span class="muted small">${esc(M.ref(w.ayah))}</span></div>
+          <div>الصواب: <span class="right">${esc(snap.awaiting.kind === 'skip' ? sess.words.slice(snap.awaiting.at, snap.pos - 1).map((x) => x.text).join(' ') || w.text : w.text)}</span></div>
+          <div class="row" style="margin-top:.4rem"><span class="muted small" style="flex:1">${snap.awaiting.kind === 'skip' ? 'تابع القراءة، أو أعد الآية.' : 'أعد القراءة من هذه الكلمة.'}</span>
+          <button class="btn ghost small" id="r-cont">متابعة</button><button class="btn ghost small" id="r-disp">قرأتها صحيحة</button></div>`;
+        $('#r-cont', room).onclick = () => (sess.skipAhead(), paint());
+        $('#r-disp', room).onclick = () => (sess.dispute(), toast('أُحيل الموضع إلى المشرف للمراجعة'), paint());
+      } else al.hidden = true;
+      const next = spans[snap.pos];
+      if (next && started !== null) {
+        const box = $('.mushaf', room);
+        const r = next.getBoundingClientRect();
+        if (r.top > box.clientHeight * 0.6 || r.top < 80) next.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      $('#r-finish', room).hidden = !snap.state.some(Boolean);
+      if (started !== null && (snap.done || (stopWhen && stopWhen(snap)))) setTimeout(() => finish(), snap.done ? 900 : 600);
+    };
+
+    const startTimer = () => {
+      started = Date.now();
+      $('#r-time', room).hidden = false;
+      tick = setInterval(() => ($('#r-time span', room).textContent = clock(elapsed + (Date.now() - started) / 1000)), 500);
+    };
+    const begin = async () => {
+      if (started !== null) return pause();
+      if (!manual) {
+        listener = new Listener({
+          onFinal: (t) => {
+            sess.feed(t);
+            $('#r-interim', room).textContent = t;
+            paint();
+          },
+          onInterim: (t) => {
+            if (t) $('#r-interim', room).textContent = t;
+            paint(t ? sess.preview(t) : null);
+          },
+          onError: (m) => {
+            toast(m, 5000);
+            pause();
+          },
+        });
+        try {
+          listener.start();
+        } catch (e) {
+          toast(e.message);
+          return;
+        }
+      }
+      if (record && !recorder) {
+        recorder = new Recorder();
+        recorder.start();
+      }
+      startTimer();
+      $('#r-mic', room).classList.add('live');
+      $('#r-mic', room).innerHTML = manual ? '<span style="font-size:1.6rem">⏸</span>' : '<span class="sq"></span>';
+      $('#r-interim', room).textContent = manual ? 'اقرأ ثم اضغط ✓ أو ✗' : 'أستمع إليك…';
+      paint();
+    };
+    const pause = () => {
+      listener?.stop();
+      if (started !== null) elapsed += (Date.now() - started) / 1000;
+      started = null;
+      clearInterval(tick);
+      $('#r-mic', room).classList.remove('live');
+      $('#r-mic', room).innerHTML = manual ? '<span style="font-size:1.6rem">▶</span>' : micSvg;
+      $('#r-interim', room).textContent = 'متوقّف — اضغط للمتابعة، أو «إنهاء»';
+      $('#r-finish', room).hidden = false;
+    };
+    const finish = async () => {
+      if (finished) return;
+      finished = true;
+      listener?.stop();
+      if (started !== null) elapsed += (Date.now() - started) / 1000;
+      clearInterval(tick);
+      const audio = recorder ? await recorder.stop() : null;
+      room.remove();
+      document.body.style.overflow = '';
+      S.onClosed = null;
+      const s = sess.snapshot();
+      if (!s.state.some(Boolean) && !gaveUp) return resolve(null);
+      resolve({ result: sess.result(), raw: sess.mistakes, state: s.state, words: sess.words, seconds: elapsed, reached: s.pos, done: s.done, gaveUp, audio });
+    };
+    S.onClosed = () => {
+      toast('أغلق المشرف الغرفة', 4000);
+      finish();
+    };
+
+    $('#r-mic', room).onclick = begin;
+    $('#r-finish', room).onclick = finish;
+    $('#r-back', room).onclick = async () => {
+      if (sess.snapshot().state.some(Boolean)) {
+        if (await confirmBox('إنهاء المقطع؟', 'سيُحفظ ما قرأته إلى الآن.', 'إنهاء')) finish();
+      } else finish();
+    };
+    $('#r-eye', room).onclick = () => {
+      hidden = !hidden;
+      $('#r-text', room).classList.toggle('hide-text', hidden);
+      $('#r-eye', room).textContent = hidden ? '🙈' : '👁️';
+      toast(hidden ? 'الآيات مخفية' : 'الآيات ظاهرة');
+    };
+    $('#r-hint', room).onclick = () => {
+      if (started === null) return toast('ابدأ القراءة أولًا');
+      sess.reveal();
+      toast('أُظهرت الكلمة وسُجّلت خطأً');
+      paint();
+    };
+    $('#r-err', room).onclick = () => {
+      const list = sess.mistakes;
+      dialog({
+        title: `الأخطاء (${list.filter((m) => m.kind !== 'uncertain').length})`,
+        body: list.length ? `<div class="list">${list.map((m) => `<div class="it"><span class="pill ${m.kind === 'uncertain' ? 'warn' : 'red'}">${esc(KIND_AR[m.kind])}</span><div class="grow"><span class="muted small">${esc(M.ref(m.ayah))}</span> <span class="q">${esc(m.expected || '')}</span></div></div>`).join('')}</div>` : '<p class="muted">لا أخطاء إلى الآن. واصل!</p>',
+        ok: 'حسنًا',
+        cancel: 'إغلاق',
+      });
+    };
+    $('#r-giveup', room)?.addEventListener('click', () => {
+      gaveUp = true;
+      finish();
+    });
+    if (manual) {
+      $('#r-ok', room).onclick = () => {
+        if (started === null) begin();
+        sess.feed(sess.words[sess.pos]?.norm || '');
+        paint();
+      };
+      $('#r-bad', room).onclick = () => {
+        if (started === null) begin();
+        sess.reveal();
+        paint();
+      };
+    }
+    paint();
+  });
+}
+
+window.addEventListener('DOMContentLoaded', boot);

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>المسمّع الذكي</title>
+  <meta name="theme-color" content="#f7f7f7">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preload" href="qaloon.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="../feed-icon.png">
+  <link rel="stylesheet" href="tasmee.css">
+</head>
+<body>
+  <div id="app"><div class="boot"><div class="logo-mark"></div><p>المسمّع الذكي</p></div></div>
+  <dialog id="dlg"><form method="dialog" id="dlg-form" novalidate>
+    <h3 id="dlg-title"></h3>
+    <div id="dlg-body"></div>
+    <p class="err" id="dlg-err" hidden></p>
+    <div class="dlg-actions"><button class="btn" value="ok" id="dlg-ok">حفظ</button><button type="button" class="btn ghost" id="dlg-cancel">إلغاء</button></div>
+  </form></dialog>
+  <div id="toast" hidden></div>
+  <script src="quran.js"></script>
+  <script src="common.js"></script>
+  <script src="student.js"></script>
+  <script src="supervisor.js"></script>
+</body>
+</html>

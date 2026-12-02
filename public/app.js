@@ -596,6 +596,8 @@ const routes = [
   [/^#\/arena$/, (el) => viewArena(el)],
   [/^#\/polls$/, (el) => viewPolls(el)],
   [/^#\/exams$/, (el) => viewExams(el)],
+  // 📖 المسمّع الذكي: تطبيقة مستقلة (للطلبة والمشرفين)
+  [/^#\/tasmee$/, () => location.assign('/tasmee/')],
   [/^#\/stay$/, (el) => viewStay(el)],
   [/^#\/polls\/(\d+)$/, (el, id) => viewPollLive(el, id)],
   [/^#\/arena\/play\/(\d+)$/, (el, id) => viewArenaPlay(el, id)],
@@ -693,7 +695,7 @@ const HASH_PERM = {
   '#/board': 'stats', '#/finance': 'stats', '#/general': 'stats', '#/dashboard': 'school', '#/program/board': 'school',
   '#/payroll': 'salaries', '#/program/pay': 'salaries', '#/salaries': 'salaries', '#/staff': 'salaries',
   '#/fees': 'fees', '#/accounting': 'accounting', '#/cash': 'cash', '#/ledger': 'expenses',
-  '#/arena': 'school', '#/polls': 'school', '#/exams': 'school', '#/stay': 'school', '#/partners': 'partners', '#/permissions': 'super', '#/admins': 'super', '#/center-debts': 'expenses',
+  '#/arena': 'school', '#/polls': 'school', '#/exams': 'school', '#/stay': 'school', '#/tasmee': 'quran', '#/partners': 'partners', '#/permissions': 'super', '#/admins': 'super', '#/center-debts': 'expenses',
   '#/people': 'school', '#/parents': 'school', '#/parent-requests': 'school', '#/students': 'school', '#/program': 'school',
   '#/attendance': 'school', '#/messages': 'school', '#/broadcast': 'school', '#/whatsapp': 'school', '#/courses': 'school',
   '#/support/teachers': 'accounts', '#/program/staff': 'accounts', '#/debts': 'expenses',
@@ -764,6 +766,7 @@ const NAV = {
     },
     ['#/courses', 'الدورات والأنشطة'],
     ['#/stay', 'الملتقى العائلي - ديسمبر 2026'],
+    ['#/tasmee', '📖 المسمّع الذكي'],
     {
       label: 'إدارة المركز',
       items: [
@@ -900,7 +903,7 @@ const LINK_ICONS = {
   '#/home': 'home', '#/courses': 'flag', '#/students': 'users', '#/timetable': 'calendar', '#/program/timetable': 'calendar',
   '#/attendance': 'check', '#/program/attendance': 'check', '#/program/classes': 'grid', '#/messages': 'chat', '#/my-pay': 'wallet', '#/program/pay': 'wallet',
   '#/account': 'user', '#/tasks': 'clipboard', '#/evaluations': 'clipboard', '#/overview': 'chart', '#/program/posts': 'star',
-  '#/todo': 'clipboard', '#/program': 'spark', '#/group-message': 'chat', '#/board': 'chart', '#/stay': 'bed',
+  '#/todo': 'clipboard', '#/tasmee': 'book', '#/program': 'spark', '#/group-message': 'chat', '#/board': 'chart', '#/stay': 'bed',
 };
 // شريط التنقل السفلي في الهاتف: 4 وجهات حسب الدور + «المزيد»
 const TABS = {
