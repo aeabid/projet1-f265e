@@ -29,7 +29,8 @@
    - Settings ← Variables and Secrets: سرّان `DATABASE_URL` (رابط Neon) و`ADMIN_PASSWORD`.
    - كل تحديث يصل إلى الفرع يُبنى ويُنشر وحده.
    - ⚠️ إن ظهر في سجلّ البناء `npx wrangler preview` بدل `npx wrangler deploy`، فالفرع ليس **Production branch**:
-     يُبنى كمعاينة بإعدادات «Previews Base» (دون `tasmee`) ويفشل.
+     يُبنى كمعاينة بإعدادات «Previews Base» (دون `tasmee`) ويفشل برسالة
+     «missing a `previews` block». الحلّ: اختيار الفرع في Production branch وحفظه (لا تعديل في الكود).
    - فحص سريع بعد النشر: `/api/health` يجب أن يعيد `{"ok":true,"database":true,…}`.
 
    **أو من الحاسوب:**
