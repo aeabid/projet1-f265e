@@ -3,7 +3,7 @@ const Supervisor = (() => {
   const st = { who: null, M: null, timer: null, students: null };
   const STATUS = {
     scheduled: ['مبرمج', 'gray'],
-    open: ['🟢 الغرفة مفتوحة', ''],
+    open: ['● الغرفة مفتوحة', ''],
     done: ['انتهت', ''],
     absent: ['غياب', 'red'],
     cancelled: ['ملغى', 'warn'],
@@ -21,6 +21,7 @@ const Supervisor = (() => {
 
   async function start(who) {
     st.who = who;
+    $('#app').className = 'sup-layout';
     window.onhashchange = route;
     loadMushaf().then((M) => (st.M = M)).catch(() => {});
     await route();
@@ -28,21 +29,29 @@ const Supervisor = (() => {
 
   function shell(active, unseen = 0) {
     const tabs = [
-      ['dash', '#/s', 'اللوحة'],
-      ['students', '#/s/students', 'الطلبة'],
-      ['appointments', '#/s/appointments', 'المواعيد'],
-      ['ranking', '#/s/ranking', 'الترتيب والأوسمة'],
-      ['reports', '#/s/reports', 'التقارير'],
-      ['settings', '#/s/settings', 'الإعدادات'],
+      ['dash', '#/s', 'اللوحة', 'home'],
+      ['students', '#/s/students', 'الطلبة', 'users'],
+      ['appointments', '#/s/appointments', 'المواعيد', 'calendar'],
+      ['ranking', '#/s/ranking', 'الترتيب والأوسمة', 'trophy'],
+      ['reports', '#/s/reports', 'التقارير', 'file'],
+      ['notices', '#/s/notices', 'التنبيهات', 'bell'],
+      ['settings', '#/s/settings', 'الإعدادات', 'settings'],
     ];
-    return `<header class="top"><div class="top-in">
+    // على الحاسوب: قائمة جانبية؛ على الهاتف: شريط علوي وتبويبات
+    return `<aside class="side">
+        <div class="brand">${logoMark}<div>المسمّع الذكي<small>لوحة المشرف</small></div></div>
+        ${tabs.map(([k, h, l, i]) => `<a href="${h}" class="${k === active ? 'on' : ''}">${ic(i, 20)}<span>${l}</span>${k === 'notices' && unseen ? `<span class="badge-n">${unseen}</span>` : ''}</a>`).join('')}
+        <div class="foot"><a href="#" class="sup-out-link">${ic('logout', 20)}<span>خروج</span></a></div>
+      </aside>
+      <header class="top"><div class="top-in">
         ${logoMark}
-        <div class="title">المسمّع الذكي — لوحة المشرف<small>${esc(st.who.name)} · رواية قالون عن نافع</small></div>
-        <a class="icon-btn" href="#/s/notices" title="التنبيهات">🔔${unseen ? `<span class="dot">${unseen}</span>` : ''}</a>
-        <button class="icon-btn" id="sup-out" title="خروج">⎋</button>
+        <div class="title">${esc(TITLES[active] || 'لوحة المشرف')}<small>${esc(st.who.name)} · رواية قالون عن نافع</small></div>
+        <a class="icon-btn" href="#/s/notices" title="التنبيهات" aria-label="التنبيهات">${ic('bell', 20)}${unseen ? `<span class="dot">${unseen}</span>` : ''}</a>
+        <button class="icon-btn" id="sup-out" title="خروج" aria-label="خروج">${ic('logout', 20)}</button>
       </div>
-      <nav class="tabs">${tabs.map(([k, h, l]) => `<a href="${h}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</nav></header>`;
+      <nav class="tabs">${tabs.filter(([k]) => k !== 'notices').map(([k, h, l, i]) => `<a href="${h}" class="${k === active ? 'on' : ''}">${ic(i, 18)}${l}</a>`).join('')}</nav></header>`;
   }
+  const TITLES = { dash: 'لوحة اليوم', students: 'الطلبة', appointments: 'المواعيد', ranking: 'الترتيب والأوسمة', reports: 'التقارير', notices: 'التنبيهات', settings: 'الإعدادات' };
 
   async function route() {
     clearInterval(st.timer);
@@ -80,24 +89,24 @@ const Supervisor = (() => {
         <div class="grow"><b><a href="#/s/student/${a.student_id}">${esc(a.full_name)}</a></b>
           <span class="muted small">${fmtTime(a.starts_at)} · ${a.duration_min} د ${a.entered_at ? `· دخل ${fmtTime(a.entered_at)}${a.left_at ? ` · خرج ${fmtTime(a.left_at)}` : ''}` : ''}${a.recitations ? ` · ${a.recitations} مقطع` : ''}${a.last_activity ? ` · آخر نشاط ${fmtTime(a.last_activity)}` : ''}</span>
           ${a.cancel_reason ? `<div class="small" style="color:var(--warn)">سبب الإلغاء: ${esc(a.cancel_reason)}</div>` : ''}</div>
-        ${inRoom ? '<span class="pill">🎙️ في الغرفة</span>' : a.status === 'open' ? '<span class="pill warn">لم يدخل بعد</span>' : late ? '<span class="pill warn">⏰ حان الموعد</span>' : statusPill(a)}
+        ${inRoom ? `<span class="pill">${ic('mic', 14)} في الغرفة</span>` : a.status === 'open' ? '<span class="pill warn">لم يدخل بعد</span>' : late ? '<span class="pill warn">⏰ حان الموعد</span>' : statusPill(a)}
         ${apptActions(a)}</div>`;
     };
     $('#app').innerHTML = `${shell('dash', t.unseen)}
     <div class="wrap wide">
       <div class="grid4" style="margin-top:1rem">
-        <div class="stat"><span class="ic">👥</span><div><div class="l">الطلبة</div><div class="v num">${t.students}</div></div></div>
-        <div class="stat"><span class="ic">🎙️</span><div><div class="l">آيات هذا الأسبوع</div><div class="v num">${t.ayahs_week}</div></div></div>
-        <div class="stat"><span class="ic">⏱️</span><div><div class="l">وقت التسميع (7 أيام)</div><div class="v num">${fmtDuration(t.seconds_week)}</div></div></div>
-        <div class="stat"><span class="ic">🚫</span><div><div class="l">غيابات (7 أيام)</div><div class="v num">${t.absent_week}</div></div></div>
+        <div class="stat"><span class="ic">${ic('users')}</span><div><div class="l">الطلبة</div><div class="v num">${t.students}</div></div></div>
+        <div class="stat"><span class="ic">${ic('mic')}</span><div><div class="l">آيات هذا الأسبوع</div><div class="v num">${t.ayahs_week}</div></div></div>
+        <div class="stat"><span class="ic gold">${ic('clock')}</span><div><div class="l">وقت التسميع (7 أيام)</div><div class="v num">${fmtDuration(t.seconds_week)}</div></div></div>
+        <div class="stat"><span class="ic red">${ic('x')}</span><div><div class="l">غيابات (7 أيام)</div><div class="v num">${t.absent_week}</div></div></div>
       </div>
       <div class="section-title"><h2>مواعيد اليوم</h2><a href="#/s/appointments">+ موعد</a></div>
       <div class="card"><div class="list">${d.today.map(row).join('') || '<p class="muted">لا مواعيد اليوم.</p>'}</div>
         ${d.today.length ? `<p class="muted small">دخلوا: <b>${d.today.filter((a) => a.entered_at).map((a) => esc(a.full_name)).join('، ') || '—'}</b> · لم يدخلوا: <b>${d.today.filter((a) => !a.entered_at && a.status !== 'cancelled').map((a) => esc(a.full_name)).join('، ') || '—'}</b></p>` : ''}</div>
-      <div class="grid2">
+      <div class="grid2 stack-sm">
         <div class="card" style="margin:0"><h3>أكثر المواضع خطأً عند الطلبة</h3><div class="list">${d.top.map((x) => `<div class="it"><div class="grow"><span class="q">${esc(x.expected || '')}</span> <span class="muted small">${esc(x.ref)}</span></div><span class="pill red">${x.count}×</span><span class="pill gray">${x.students} طالب</span></div>`).join('') || '<p class="muted">لا شيء بعد.</p>'}</div></div>
         <div class="card" style="margin:0"><h3>أنواع الأخطاء (30 يومًا)</h3><div class="list">${d.kinds.map((k) => `<div class="it"><div class="grow">${esc(KIND_AR[k.kind] || k.kind)}</div><b class="num">${k.n}</b></div>`).join('') || '<p class="muted">—</p>'}</div>
-          ${d.review.length ? `<h3 style="margin-top:1rem">⚖️ مواضع لم يجزم بها النظام (${t.to_review})</h3><div class="list">${d.review.map((r) => `<div class="it"><div class="grow"><a href="#/s/student/${r.student_id}">${esc(r.full_name)}</a> <span class="muted small">${esc(r.label)} · ${fmtDate(r.started_at)}</span></div></div>`).join('')}</div>` : ''}</div>
+          ${d.review.length ? `<h3 style="margin-top:1rem">مواضع لم يجزم بها النظام (${t.to_review})</h3><div class="list">${d.review.map((r) => `<div class="it"><div class="grow"><a href="#/s/student/${r.student_id}">${esc(r.full_name)}</a> <span class="muted small">${esc(r.label)} · ${fmtDate(r.started_at)}</span></div></div>`).join('')}</div>` : ''}</div>
       </div>
     </div>`;
     bindAppt(dashboard);
@@ -238,7 +247,7 @@ const Supervisor = (() => {
     setTimeout(() => {
       dialog({
         title: 'معطيات الدخول',
-        body: `<pre style="white-space:pre-wrap;font-family:inherit;background:var(--soft);padding:.8rem;border-radius:12px">${esc(msg)}</pre>
+        body: `<pre style="white-space:pre-wrap;font-family:inherit;background:var(--primary-soft);padding:.8rem;border-radius:12px">${esc(msg)}</pre>
           ${b.guardian_phone || b.phone ? `<a class="btn accent block" target="_blank" rel="noopener" href="${waLink(b.guardian_phone || b.phone, msg)}">إرسال عبر واتساب</a>` : ''}`,
         ok: 'تمّ',
         cancel: 'نسخ',
@@ -272,7 +281,7 @@ const Supervisor = (() => {
         <div class="stat plain"><div class="v num">${fmtDuration(x.seconds)}</div><div class="l">مدة التسميع</div></div>
         <div class="stat plain"><div class="v num">${x.attended} / ${x.attended + x.absent}</div><div class="l">الحضور (${x.entries} دخول)</div></div>
         <div class="stat plain"><div class="v num" style="color:var(--danger)">${x.weak_active}</div><div class="l">أخطاء ما زال يكرّرها</div></div>
-        <div class="stat plain"><div class="v num" style="color:var(--accent-dark)">${x.weak_mastered}</div><div class="l">أخطاء تجاوزها</div></div>
+        <div class="stat plain"><div class="v num" style="color:var(--primary-ink)">${x.weak_mastered}</div><div class="l">أخطاء تجاوزها</div></div>
         <div class="stat plain"><div class="v num">${x.repeats}</div><div class="l">إعادات</div></div>
         <div class="stat plain"><div class="v num">${x.absent} · ${x.cancelled_late}</div><div class="l">غياب · إلغاء متأخر</div></div>
       </div>
@@ -282,11 +291,11 @@ const Supervisor = (() => {
         <div><div class="muted small">الأهداف</div><b>${esc([s.weekly_goal, s.monthly_goal].filter(Boolean).join(' · ') || '—')}</b></div></div></div>` : ''}
       ${d.progress.length ? `<div class="card"><h3>التطوّر من حصة إلى أخرى (الإتقان %)</h3>
         <div class="mini-bars">${d.progress.map((p) => `<div style="height:${p.score ?? 0}%;background:${(p.score ?? 0) >= 90 ? '#34c38f' : (p.score ?? 0) >= 75 ? '#f0c040' : '#e0473e'}" title="${fmtDate(p.starts_at)}: ${p.score ?? '—'}% · ${p.ayahs || 0} آية · ${p.errors} خطأ"><span>${p.score ?? ''}</span></div>`).join('')}</div>
-        <div class="mini-bars" style="height:50px">${d.progress.map((p) => `<div style="height:${pct(p.ayahs || 0, maxA)}%;background:var(--accent-2);opacity:.6" title="${p.ayahs || 0} آية"></div>`).join('')}</div>
+        <div class="mini-bars" style="height:50px">${d.progress.map((p) => `<div style="height:${pct(p.ayahs || 0, maxA)}%;background:var(--gold);opacity:.6" title="${p.ayahs || 0} آية"></div>`).join('')}</div>
         <p class="muted small">الأعمدة العليا: الإتقان، والسفلى: عدد الآيات في كل حصة.</p></div>` : ''}
-      ${review.length ? `<div class="card" style="border-color:var(--warn)"><h3>⚖️ مواضع لم يجزم بها النظام — احكم فيها</h3><div class="list">${review.map((m) => `<div class="it"><div class="grow"><span class="muted small">${esc(M.ref(m.ayah))} · ${fmtDate(m.created_at)}</span><div class="q">${ctx(m.ayah, m.word)}</div></div>
+      ${review.length ? `<div class="card" style="border-color:var(--warn)"><h3>مواضع لم يجزم بها النظام — احكم فيها</h3><div class="list">${review.map((m) => `<div class="it"><div class="grow"><span class="muted small">${esc(M.ref(m.ayah))} · ${fmtDate(m.created_at)}</span><div class="q">${ctx(m.ayah, m.word)}</div></div>
           <button class="btn danger small" data-mk="confirm" data-id="${m.id}">خطأ</button><button class="btn ghost small" data-mk="dismiss" data-id="${m.id}">صحيح</button></div>`).join('')}</div></div>` : ''}
-      <div class="card"><div class="row between"><h3>🧠 الذاكرة الذكية: الأخطاء التي ما زال يعاني منها (${weakActive.length})</h3><button class="btn ghost small no-print" id="addweak">+ خطأ لاحظته</button></div>
+      <div class="card"><div class="row between"><h3>الذاكرة الذكية: الأخطاء التي ما زال يعاني منها (${weakActive.length})</h3><button class="btn ghost small no-print" id="addweak">+ خطأ لاحظته</button></div>
         <div class="tbl-wrap"><table class="tbl"><thead><tr><th>الموضع</th><th>الكلمة</th><th>النوع</th><th>التكرار</th><th>إعادة الاختبار</th><th>آخر مرة</th><th></th></tr></thead><tbody>
         ${d.weak.map((w) => `<tr style="${w.status === 'mastered' ? 'opacity:.55' : ''}"><td>${esc(M.ref(w.ayah))}</td><td class="q">${ctx(w.ayah, w.word)}</td><td>${esc(KIND_AR[w.kind])}</td><td><b>${w.count}</b></td>
           <td>✓${w.retest_pass} ✗${w.retest_fail}</td><td class="small">${w.status === 'mastered' ? `<span class="pill">أتقنه ${fmtDate(w.mastered_at, false)}</span>` : fmtDate(w.last_at, false)}</td>
@@ -295,7 +304,7 @@ const Supervisor = (() => {
       <div class="card"><h3>الحصص والمقاطع</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>التاريخ</th><th>النوع</th><th>المقطع</th><th>المدة</th><th>آيات</th><th>أخطاء</th><th>إعادات</th><th>الإتقان</th><th></th></tr></thead><tbody>
         ${d.recitations.map((r) => `<tr><td class="small">${fmtDate(r.started_at)}</td><td>${esc(REC_KIND_AR[r.kind])}</td><td>${esc(r.label)}${r.tests?.length ? ` <span class="pill gray">${r.tests.filter((t) => t.passed).length}/${r.tests.length}</span>` : ''}</td>
           <td>${fmtDuration(r.duration_s)}</td><td>${r.ayahs_read}</td><td>${r.errors}</td><td>${r.repeats}${Object.keys(r.repeat_map || {}).length ? ` <span class="muted small" title="${Object.entries(r.repeat_map).map(([a, n]) => `${M.ref(Number(a))}: ${n}`).join('، ')}">ⓘ</span>` : ''}</td>
-          <td>${r.score ?? '—'}%</td><td>${r.has_transcript ? `<button class="btn ghost small" data-tr="${r.id}">🎧 ما سمعه</button> ` : ''}${r.audio_id ? `<audio controls preload="none" src="/api/tasmee/audio/${r.audio_id}" style="height:32px;max-width:180px"></audio>` : ''}${r.needs_review ? '<span class="pill warn">للمراجعة</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">لا حصص بعد.</td></tr>'}</tbody></table></div></div>
+          <td>${r.score ?? '—'}%</td><td>${r.has_transcript ? `<button class="btn ghost small" data-tr="${r.id}">${ic('headphones', 16)} ما سمعه</button> ` : ''}${r.audio_id ? `<audio controls preload="none" src="/api/tasmee/audio/${r.audio_id}" style="height:32px;max-width:180px"></audio>` : ''}${r.needs_review ? '<span class="pill warn">للمراجعة</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">لا حصص بعد.</td></tr>'}</tbody></table></div></div>
       <div class="card"><h3>كل الأخطاء المسجّلة</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>التاريخ</th><th>الموضع</th><th>الصواب</th><th>سُمع</th><th>النوع</th><th></th></tr></thead><tbody>
         ${d.mistakes.filter((m) => m.kind !== 'uncertain').slice(0, 150).map((m) => `<tr style="${m.dismissed ? 'opacity:.45;text-decoration:line-through' : ''}"><td class="small">${fmtDate(m.created_at)}</td><td>${esc(M.ref(m.ayah))}</td><td class="q">${esc(m.expected || '')}</td><td class="small">${esc(m.heard || '—')}</td><td>${esc(KIND_AR[m.kind])}</td>
           <td class="no-print">${m.dismissed ? '' : `<button class="btn ghost small" data-mk="dismiss" data-id="${m.id}" title="النظام أخطأ: الطالب قرأ صحيحًا">إلغاء</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">—</td></tr>'}</tbody></table></div></div>
@@ -317,9 +326,9 @@ const Supervisor = (() => {
       const judged = mistakes.map((m) => `${M.ref(m.ayah)} ك${m.word + 1}: ${KIND_AR[m.kind] || m.kind} — «${m.expected || ''}»${m.heard ? ` سُمع «${m.heard}»` : ''}${m.dismissed ? ' (ألغاه المشرف)' : ''}`);
       const textOut = [`المسمّع الذكي — ${r.full_name} — ${REC_KIND_AR[r.kind]}: ${r.label} — ${fmtDate(r.started_at)}`, '', '— النص المنتظر —', ...expected, '', '— ما سمعه النظام —', ...lines, '', '— حكم المسمّع —', ...(judged.length ? judged : ['لا أخطاء'])].join('\n');
       dialog({
-        title: '🎧 ما سمعه النظام',
+        title: 'ما سمعه النظام',
         body: `<p class="muted small">انسخه وأرسله لتحسين دقّة المسمّع إن رأيت خطأً في الحكم.</p>
-          <pre style="white-space:pre-wrap;font-family:inherit;font-size:.85rem;background:var(--soft);padding:.8rem;border-radius:12px;max-height:50vh;overflow:auto" dir="rtl">${esc(textOut)}</pre>`,
+          <pre style="white-space:pre-wrap;font-family:inherit;font-size:.85rem;background:var(--primary-soft);padding:.8rem;border-radius:12px;max-height:50vh;overflow:auto" dir="rtl">${esc(textOut)}</pre>`,
         ok: 'نسخ',
         cancel: 'إغلاق',
         onOk: async () => {
@@ -420,7 +429,7 @@ const Supervisor = (() => {
       <div class="row"><div class="seg" style="flex:none"><button data-p="week" class="${d.period === 'week' ? 'on' : ''}">أسبوعي</button><button data-p="month" class="${d.period === 'month' ? 'on' : ''}">شهري</button></div>
         ${d.period === 'week' ? `<input type="week" id="pk" value="${st.rk.week}" style="width:auto">` : `<input type="month" id="pk" value="${st.rk.month}" style="width:auto">`}</div>
       <p class="muted small">المجموع = الإتقان 50% + الإنجاز (عدد الآيات مقارنة بالأول) 30% + الحضور 20%.</p>
-      ${d.badges.length ? `<div class="card"><b>🏅 أوسمة هذه الفترة:</b> ${d.badges.map((b) => `<span class="pill">${BADGE_AR[b.kind]?.[0] || '🏅'} ${esc(b.full_name)} — ${esc(BADGE_AR[b.kind]?.[1] || b.note || '')} <a href="#" data-unbadge="${b.id}" title="سحب">✕</a></span>`).join(' ')}</div>` : ''}
+      ${d.badges.length ? `<div class="card"><b>أوسمة هذه الفترة:</b> ${d.badges.map((b) => `<span class="pill">${BADGE_AR[b.kind]?.[0] || '🏅'} ${esc(b.full_name)} — ${esc(BADGE_AR[b.kind]?.[1] || b.note || '')} <a href="#" data-unbadge="${b.id}" title="سحب">✕</a></span>`).join(' ')}</div>` : ''}
       <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>الطالب</th><th>المجموع</th><th>الإتقان</th><th>الآيات</th><th>الحضور</th><th>غياب</th><th>إلغاء متأخر</th><th>أخطاء تجاوزها</th><th>المدة</th><th></th></tr></thead><tbody>
       ${d.ranking.map((r) => `<tr class="rank-${r.rank}"><td>${r.rank ? `<b>${r.rank}.</b> ` : ''}<a href="#/s/student/${r.id}">${esc(r.full_name)}</a></td><td><b>${r.recitations ? r.total : '—'}</b></td><td>${r.mastery ?? '—'}${r.mastery != null ? '%' : ''}</td><td>${r.ayahs}</td>
         <td>${r.attendance ?? '—'}${r.attendance != null ? '%' : ''}</td><td>${r.absent}</td><td>${r.cancelled_late}</td><td>${r.fixed}</td><td>${fmtDuration(r.seconds)}</td>
@@ -464,12 +473,12 @@ const Supervisor = (() => {
         .filter(Boolean).join('\n');
     $('#app').innerHTML = `${shell('reports')}
     <div class="wrap wide">
-      <div class="section-title"><h2>${esc(title)}</h2><div class="row no-print"><button class="btn ghost small" onclick="print()">🖨️ طباعة / PDF</button>
+      <div class="section-title"><h2>${esc(title)}</h2><div class="row no-print"><button class="btn ghost small" onclick="print()">${ic('printer', 17)} طباعة / PDF</button>
         ${d.supervisor_phone ? `<a class="btn ghost small" target="_blank" rel="noopener" href="${waLink(d.supervisor_phone, active.map(text).join('\n\n———\n\n'))}">إرسال الكل للمشرف (واتساب)</a>` : ''}</div></div>
       <div class="row no-print"><div class="seg" style="flex:none">${[['day', 'يومي'], ['week', 'أسبوعي'], ['month', 'شهري']].map(([k, l]) => `<button data-p="${k}" class="${p.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         ${p.period === 'day' ? `<input type="date" id="pk" value="${p.day}" style="width:auto">` : p.period === 'week' ? `<input type="week" id="pk" value="${p.week}" style="width:auto">` : `<input type="month" id="pk" value="${p.month}" style="width:auto">`}
         <select id="who" style="width:auto"><option value="">كل الطلبة</option>${(await studentsList()).map((s) => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select></div>
-      ${p.period === 'month' && !sid ? `<div class="card"><h3>🏆 ترتيب الشهر</h3><ol>${d.students.filter((s) => s.rank).map((s) => `<li><b>${esc(s.full_name)}</b> — ${s.total} (إتقان ${s.mastery ?? '—'}%، ${s.ayahs} آية، حضور ${s.attendance ?? '—'}%)</li>`).join('') || '<p class="muted">لا نشاط.</p>'}</ol></div>` : ''}
+      ${p.period === 'month' && !sid ? `<div class="card"><h3>ترتيب الشهر</h3><ol>${d.students.filter((s) => s.rank).map((s) => `<li><b>${esc(s.full_name)}</b> — ${s.total} (إتقان ${s.mastery ?? '—'}%، ${s.ayahs} آية، حضور ${s.attendance ?? '—'}%)</li>`).join('') || '<p class="muted">لا نشاط.</p>'}</ol></div>` : ''}
       ${(sid ? d.students : active).map((s) => `<div class="card">
         <div class="row between"><h3>${s.rank && p.period !== 'day' ? `${s.rank}. ` : ''}${esc(s.full_name)}</h3>
           <span class="row no-print">${s.guardian_phone || s.phone ? `<a class="btn accent small" target="_blank" rel="noopener" href="${waLink(s.guardian_phone || s.phone, text(s))}">واتساب للولي</a>` : ''}<button class="btn ghost small" data-copy="${s.id}">نسخ</button></span></div>
@@ -479,7 +488,7 @@ const Supervisor = (() => {
           <div><div class="muted small">الإتقان</div><b>${s.mastery ?? '—'}%</b>${s.previous_mastery != null && s.mastery != null ? ` <span class="small ${s.mastery >= s.previous_mastery ? '' : 'err'}">${s.mastery >= s.previous_mastery ? '▲' : '▼'} من ${s.previous_mastery}%</span>` : ''}</div>
           <div><div class="muted small">الاختبارات القبلية (ناجح/الكل)</div><b>${s.tests.total ? `${s.tests.passed}/${s.tests.total}` : '—'}</b></div></div>
         ${s.mistakes.length ? `<div class="small"><b>الأخطاء (${s.mistakes.length}):</b> ${s.mistakes.slice(0, 30).map((m) => `${esc(m.ref)} <span class="q">${esc(m.expected || '')}</span> (${esc(KIND_AR[m.kind])})`).join(' · ')}</div>` : ''}
-        ${s.mastered.length ? `<div class="small" style="color:var(--accent-dark)"><b>✓ أخطاء قديمة تجاوزها:</b> ${s.mastered.map((m) => `${esc(m.ref)} <span class="q">${esc(m.expected || '')}</span>`).join(' · ')}</div>` : ''}
+        ${s.mastered.length ? `<div class="small" style="color:var(--primary-ink)"><b>✓ أخطاء قديمة تجاوزها:</b> ${s.mastered.map((m) => `${esc(m.ref)} <span class="q">${esc(m.expected || '')}</span>`).join(' · ')}</div>` : ''}
         ${s.still.length ? `<div class="small err"><b>✗ ما زال يكرّرها:</b> ${s.still.map((m) => `${esc(m.ref)} <span class="q">${esc(m.expected || '')}</span> (${m.count}×)`).join(' · ')}</div>` : ''}
         ${s.homework ? `<div class="small">📌 الواجب: ${esc(s.homework)}</div>` : ''}
       </div>`).join('') || '<div class="card muted">لا نشاط في هذه الفترة.</div>'}
@@ -493,10 +502,10 @@ const Supervisor = (() => {
   async function noticesPage() {
     const { notices } = await api('GET', '/api/tasmee/notices');
     const icon = { report: '📝', repeat: '🔁', cancel: '📅', cancel_late: '⚠️', badge: '🏅' };
-    $('#app').innerHTML = `${shell('')}
-    <div class="wrap wide"><div class="section-title"><h2>🔔 التنبيهات</h2></div>
+    $('#app').innerHTML = `${shell('notices')}
+    <div class="wrap wide">
       <p class="muted small">تقرير فوري بعد كل مقطع، تنبيه عند تكرار الخطأ نفسه ${3} مرات، والإلغاءات.</p>
-      <div class="card"><div class="list">${notices.map((n) => `<div class="it" style="${n.seen ? '' : 'background:var(--soft);border-radius:12px;padding-inline:.6rem'}"><span style="font-size:1.3rem">${icon[n.kind] || '•'}</span>
+      <div class="card"><div class="list">${notices.map((n) => `<div class="it" style="${n.seen ? '' : 'background:var(--primary-soft);border-radius:12px;padding-inline:.6rem'}"><span style="font-size:1.3rem">${icon[n.kind] || '•'}</span>
         <div class="grow"><b>${n.student_id ? `<a href="#/s/student/${n.student_id}">${esc(n.title)}</a>` : esc(n.title)}</b><span class="small">${esc(n.body || '')}</span></div><span class="muted small">${fmtDate(n.created_at)}</span></div>`).join('') || '<p class="muted">لا تنبيهات.</p>'}</div></div></div>`;
     api('POST', '/api/tasmee/notices/seen').catch(() => {});
   }
@@ -507,7 +516,7 @@ const Supervisor = (() => {
     const sups = admin ? (await api('GET', '/api/supervisors')).supervisors : [];
     $('#app').innerHTML = `${shell('settings')}
     <div class="wrap">
-    ${trial ? `<div class="card" style="background:var(--warn-soft);border:0"><b>🧪 نسخة تجريبية</b><p class="small" style="margin:.3rem 0 0">حتى ${max} طالبًا. لا تُنشر النسخة النهائية إلا بعد انتهاء التجربة واعتماد النتائج.</p></div>` : ''}
+    ${trial ? `<div class="notice" style="margin:1rem 0">${ic('alert', 20)}<div><b>نسخة تجريبية</b><p class="small" style="margin:.3rem 0 0">حتى ${max} طالبًا. لا تُنشر النسخة النهائية إلا بعد انتهاء التجربة واعتماد النتائج.</p></div></div>` : ''}
     <div class="card"><div class="row between"><h3 style="margin:0">حسابي</h3><button class="btn ghost small" id="my-pw">تغيير كلمة السر</button></div></div>
     ${admin ? `<div class="card"><div class="row between"><h3 style="margin:0">المشرفون</h3><button class="btn ghost small" id="sup-add">+ مشرف</button></div>
       <div class="list">${sups.map((x) => `<div class="it"><div class="grow"><b>${esc(x.full_name)}</b><span class="muted small" dir="ltr">${esc(x.username)}</span></div>
@@ -572,7 +581,8 @@ const Supervisor = (() => {
 
   // الخروج (الزرّ في الشريط العلوي لكل الصفحات)
   document.addEventListener('click', async (e) => {
-    if (!e.target.closest('#sup-out')) return;
+    if (!e.target.closest('#sup-out, .sup-out-link')) return;
+    e.preventDefault();
     await api('POST', '/api/sup/logout').catch(() => {});
     location.hash = '';
     location.reload();
