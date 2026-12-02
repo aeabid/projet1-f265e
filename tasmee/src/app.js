@@ -80,6 +80,12 @@ export async function guardLogin(pool, request, username) {
   };
 }
 
+// فحص سريع بعد النشر: الخادم يعمل، والقاعدة متّصلة وجداولها موجودة
+route('GET', '/api/health', null, async ({ pool, cfg }) => {
+  const r = await pool.query('SELECT COUNT(*)::int AS n FROM schema_migrations');
+  return { ok: true, database: true, migrations: r.rows[0].n, trial: cfg.trial };
+});
+
 // ---------- المشرفون ----------
 route('POST', '/api/sup/login', null, async ({ pool, body, request, setCookie }) => {
   const username = cleanCredential(body.username);
