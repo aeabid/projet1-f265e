@@ -116,6 +116,9 @@ const ICONS = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   back: '<path d="M9 6l6 6-6 6"/>',
+  // الاتجاه صريح (لا قلب بالـ CSS): «›» السابقة يمينًا، «‹» التالية يسارًا
+  chevR: '<path d="M9 6l6 6-6 6"/>',
+  chevL: '<path d="M15 6l-6 6 6 6"/>',
   lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
   star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
   headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.5"/>',
@@ -155,6 +158,80 @@ const loadMushaf = () =>
     }));
 
 // يرسم الآيات من..إلى صفحةً صفحة، كل كلمة في <span class="w" data-i>
+// ---------- المصحف صفحاتٍ (كالمصحف الورقي) ----------
+// صفحة كاملة (كل آياتها)، والكلمات داخل المقطع وحدها تحمل data-i (ترتيبها في جلسة التسميع)
+function mushafPagesHtml(M, from, to) {
+  const first = M.ayahs[from - 1].page;
+  const last = M.ayahs[to - 1].page;
+  let i = 0;
+  let html = '';
+  for (let p = first; p <= last; p++) {
+    const ids = M.pages[p] || [];
+    const a0 = M.ayahs[ids[0] - 1];
+    let body = '';
+    let open = false;
+    for (const id of ids) {
+      const a = M.ayahs[id - 1];
+      const inRange = id >= from && id <= to;
+      if (a.aya === 1) {
+        if (open) body += '</div>';
+        open = false;
+        body += `<div class="sura-head">سُورَةُ ${esc(M.suras[a.sura - 1].name)}</div>`;
+        if (a.sura !== 1 && a.sura !== 9) body += `<div class="basmala">${Quran.BASMALA}</div>`;
+      }
+      if (!open) {
+        body += '<div class="qtext">';
+        open = true;
+      }
+      body += `<span class="ay${inRange ? '' : ' out'}" data-ayah="${id}">${a.quarterStart ? '<span class="rub">۞ </span>' : ''}${a.words
+        .map((w) => (inRange ? `<span class="w" data-i="${i++}">${esc(w)}</span>` : `<span class="w">${esc(w)}</span>`))
+        .join(' ')} <span class="mk">${Quran.arNum(a.aya)}</span></span> `;
+    }
+    if (open) body += '</div>';
+    const q = M.quarterOf(ids[0]);
+    html += `<section class="mpage" data-page="${p}" hidden>
+      <header class="mpage-head"><span>${esc(M.suras[a0.sura - 1].name)}</span><span>${esc(M.hizbLabel(q))} · الجزء ${Quran.arNum(a0.juz)}</span></header>
+      <div class="mpage-body">${body}</div>
+      <footer class="mpage-foot"><span>${Quran.arNum(p)}</span></footer>
+    </section>`;
+  }
+  return html;
+}
+
+// التنقّل بين الصفحات: أزرار وسحب. RTL: السحب نحو اليمين = الصفحة التالية (كقلب ورقة المصحف)
+function pager(root, { onChange } = {}) {
+  const pages = $$('.mpage', root);
+  let cur = 0;
+  const show = (k, manual = false) => {
+    k = Math.max(0, Math.min(pages.length - 1, k));
+    if (k === cur && !pages[k].hidden) return;
+    pages.forEach((el, j) => (el.hidden = j !== k));
+    const dir = k > cur ? 'fwd' : 'back';
+    cur = k;
+    pages[k].classList.remove('flip-fwd', 'flip-back');
+    void pages[k].offsetWidth;
+    pages[k].classList.add(`flip-${dir}`);
+    pages[k].closest('.mushaf')?.scrollTo({ top: 0 });
+    onChange?.(Number(pages[k].dataset.page), manual, k, pages.length);
+  };
+  const showPage = (p, manual = false) => {
+    const k = pages.findIndex((el) => Number(el.dataset.page) === p);
+    if (k >= 0) show(k, manual);
+  };
+  let x0 = null;
+  let y0 = null;
+  root.addEventListener('touchstart', (e) => ((x0 = e.touches[0].clientX), (y0 = e.touches[0].clientY)), { passive: true });
+  root.addEventListener('touchend', (e) => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    const dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) show(cur + (dx > 0 ? 1 : -1), true);
+  });
+  pages.length && show(0);
+  return { show, showPage, next: () => show(cur + 1, true), prev: () => show(cur - 1, true), get index() { return cur; }, get count() { return pages.length; }, pageOf: (k) => Number(pages[k]?.dataset.page) };
+}
+
 function mushafHtml(M, from, to, { wordIndex = true } = {}) {
   let html = '';
   let page = null;

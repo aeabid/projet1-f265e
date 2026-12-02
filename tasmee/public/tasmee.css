@@ -233,7 +233,7 @@ a.stat:hover { border-color: var(--line); }
 .qtext .mk { font-family: 'Qaloon', serif; color: var(--gold); white-space: nowrap; }
 .qtext .rub { color: var(--gold); }
 /* إخفاء الآيات: الكلمات تظهر عند قراءتها فقط */
-.hide-text .w:not(.ok):not(.bad):not(.rev):not(.corr):not(.unsure) { color: transparent; background-image: linear-gradient(transparent 80%, var(--mushaf-line) 80%, var(--mushaf-line) 87%, transparent 87%); }
+.hide-text .ay:not(.out) .w:not(.ok):not(.bad):not(.rev):not(.corr):not(.unsure) { color: transparent; background-image: linear-gradient(transparent 80%, var(--mushaf-line) 80%, var(--mushaf-line) 87%, transparent 87%); }
 .qtext .w.ok { color: var(--text); }
 .qtext .w.bad { color: var(--danger); background: var(--danger-soft); }
 .qtext .w.corr { color: var(--warn); }
@@ -330,3 +330,20 @@ dialog h3 { font-size: 1.2rem; }
   .grid2.stack-sm { grid-template-columns: 1fr; }
   .page-head h1 { font-size: 1.35rem; }
 }
+
+/* ---------- صفحة المصحف (كالمصحف الورقي) ---------- */
+.mpage { background: var(--mushaf); border: 1.5px solid var(--gold); border-radius: 10px; box-shadow: inset 0 0 0 5px var(--mushaf), inset 0 0 0 6px color-mix(in srgb, var(--gold) 55%, transparent), var(--shadow); padding: .9rem 1rem .5rem; margin: .6rem 0 1rem; }
+.mpage-head { display: flex; justify-content: space-between; gap: .5rem; font-size: .8rem; font-weight: 700; color: var(--gold); border-bottom: 1px solid var(--mushaf-line); padding: 0 .2rem .4rem; }
+.mpage-body .qtext { font-size: clamp(1.3rem, 4.9vw, 1.95rem); line-height: 2.25; }
+.mpage-foot { text-align: center; padding-top: .3rem; }
+.mpage-foot span { display: inline-grid; place-items: center; min-width: 2.4rem; height: 1.9rem; padding: 0 .6rem; border: 1px solid var(--gold); border-radius: 999px; color: var(--gold); font-weight: 800; font-size: .85rem; }
+.ay.out { opacity: .38; }
+.flip-fwd { animation: flipF .28s ease; }
+.flip-back { animation: flipB .28s ease; }
+@keyframes flipF { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+@keyframes flipB { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+.pagebar { position: fixed; z-index: 21; top: 72px; inset-inline-start: 50%; transform: translateX(50%); display: flex; align-items: center; gap: .5rem; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 999px; padding: 3px; box-shadow: var(--shadow); font-weight: 700; font-size: .85rem; }
+.pagebar .icon-btn { width: 34px; height: 34px; border: 0; }
+.pagebar .icon-btn:disabled { opacity: .3; }
+.flip-x .ico { transform: scaleX(-1); }
+.mushaf-in { padding-top: 46px; }

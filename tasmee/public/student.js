@@ -230,16 +230,53 @@ async function historyView() {
 // المصحف للمراجعة الحرّة (دون تسميع)
 async function readView() {
   const M = await loadMushaf();
+  // المصحف كاملًا صفحةً صفحة (604 صفحة): الانتقال بالسورة أو برقم الصفحة، وبالسحب أو الأزرار
+  let page = 1;
+  try {
+    page = Number(localStorage.getItem('tasmee-page')) || 1;
+  } catch {}
   $('#app').innerHTML = `${studentShell('read')}
-    <div class="wrap"><div class="card"><label>السورة</label><select id="rs">${M.suras.map((s) => `<option value="${s.n}">${s.n}. ${esc(s.name)}</option>`).join('')}</select></div>
-    <div id="rt" class="card" style="background:var(--mushaf)"></div></div>`;
+    <div class="wrap">
+      <div class="card" style="padding:.8rem 1rem"><div class="grid2">
+        <div><label style="margin-top:0">السورة</label><select id="rs">${M.suras.map((s) => `<option value="${s.n}">${s.n}. ${esc(s.name)}</option>`).join('')}</select></div>
+        <div><label style="margin-top:0">الصفحة</label><input id="rp" type="number" min="1" max="604" inputmode="numeric"></div>
+      </div></div>
+      <div class="row between" style="margin:.2rem 0">
+        <button class="btn ghost small" id="pprev">${ic('chevR', 18)} السابقة</button>
+        <b id="pnum" class="num"></b>
+        <button class="btn ghost small" id="pnext">التالية ${ic('chevL', 18)}</button>
+      </div>
+      <div id="rt"></div>
+    </div>`;
   bindShell();
-  const show = () => {
-    const [a, b] = M.range.sura(Number($('#rs').value));
-    $('#rt').innerHTML = mushafHtml(M, a, b, { wordIndex: false });
+  const show = (p) => {
+    page = Math.min(604, Math.max(1, p));
+    const ids = M.pages[page];
+    $('#rt').innerHTML = mushafPagesHtml(M, ids[0], ids[ids.length - 1]);
+    $('#rt .mpage').hidden = false;
+    $('#rt .mpage').classList.add('flip-fwd');
+    $('#rp').value = page;
+    $('#rs').value = M.ayahs[ids[0] - 1].sura;
+    $('#pnum').textContent = `صفحة ${Quran.arNum(page)} من ${Quran.arNum(604)}`;
+    $('#pprev').disabled = page === 1;
+    $('#pnext').disabled = page === 604;
+    try {
+      localStorage.setItem('tasmee-page', page);
+    } catch {}
   };
-  $('#rs').onchange = show;
-  show();
+  $('#rs').onchange = () => show(M.ayahs[M.suras[Number($('#rs').value) - 1].start - 1].page);
+  $('#rp').onchange = () => show(Number($('#rp').value) || 1);
+  $('#pprev').onclick = () => show(page - 1);
+  $('#pnext').onclick = () => show(page + 1);
+  let x0 = null;
+  $('#rt').addEventListener('touchstart', (e) => (x0 = e.touches[0].clientX), { passive: true });
+  $('#rt').addEventListener('touchend', (e) => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 60) show(page + (dx > 0 ? 1 : -1));
+  });
+  show(page);
 }
 
 // ---------- الغرفة ----------
@@ -293,8 +330,10 @@ function testsIntro(tests) {
       <div class="steps">${n('weak') ? `<span>الأخطاء السابقة (${n('weak')})</span>` : ''}${n('similar') ? `<span>المتشابهات (${n('similar')})</span>` : ''}${n('random') ? `<span>اختبار عشوائي (${n('random')})</span>` : ''}<span>التسميع</span></div>
       ${S.plan.homework ? `<div class="notice" style="text-align:start;margin-bottom:1rem">${ic('file', 20)}<div><b>الواجب لهذه الحصة</b><div>${esc(S.plan.homework)}</div></div></div>` : ''}
       <button class="btn accent block" id="go">ابدأ الاختبار</button>
+      <button class="btn ghost block" id="skip-tests" style="margin-top:.6rem">تخطَّ الاختبار وابدأ التسميع</button>
     </div></div>`;
   bindShell();
+  $('#skip-tests').onclick = () => chooseSegment();
   $('#go').onclick = (e) => {
     // نقرة واحدة فقط (الزرّ يبقى تحت شاشة التسميع)
     e.currentTarget.disabled = true;
@@ -308,8 +347,9 @@ async function runTests(tests) {
   const mistakes = { weak: [], similar: [], random: [] };
   const time = { weak: 0, similar: 0, random: 0 };
   const logs = { weak: [], similar: [], random: [] };
+  S.skipTests = false;
   for (let k = 0; k < tests.length; k++) {
-    if (S.closed) break;
+    if (S.closed || S.skipTests) break;
     const t = tests[k];
     const a = M.ayahs[t.ayah - 1];
     let cue;
@@ -337,7 +377,7 @@ async function runTests(tests) {
       // ينتهي اختبار الخطأ السابق بمجرّد تجاوز الموضع
       stopWhen: t.kind === 'weak' ? (snap) => snap.pos > t.word + 1 || snap.done : null,
     });
-    if (!r) continue;
+    if (!r || S.skipTests) continue;
     let passed;
     if (t.kind === 'weak') passed = !r.raw.some((m) => m.ayah === t.ayah && m.word === t.word && m.kind !== 'uncertain') && r.reached > t.word && !r.gaveUp;
     else passed = r.result.errors === 0 && !r.gaveUp && r.done;
@@ -365,6 +405,7 @@ async function runTests(tests) {
   }
   if (S.closed) return roomClosed();
   const all = Object.values(results).flat();
+  if (S.skipTests || !all.length) return chooseSegment();
   $('#app').innerHTML = `${studentShell('home')}<div class="wrap"><div class="card test-card">
     <div class="hero-ic">${ic(all.every((x) => x.passed) ? 'star' : 'flame')}</div>
     <h2>نتيجة الاختبار: ${all.filter((x) => x.passed).length} من ${all.length}</h2>
@@ -566,8 +607,13 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
       </div>
       <div class="mushaf"><div class="mushaf-in">
         ${prompt ? `<div class="card test-card" style="margin-top:.6rem"><b>${esc(prompt)}</b>${cue ? `<div class="cue">${esc(cue)}</div>` : ''}</div>` : ''}
-        <div id="r-text" class="${hidden ? 'hide-text' : ''}">${mushafHtml(M, from, to)}</div>
+        <div id="r-text" class="${hidden ? 'hide-text' : ''}">${mushafPagesHtml(M, from, to)}</div>
       </div></div>
+      <div class="pagebar">
+        <button class="icon-btn" id="r-pprev" title="الصفحة السابقة" aria-label="الصفحة السابقة">${ic('chevR', 20)}</button>
+        <span id="r-pnum" class="num"></span>
+        <button class="icon-btn" id="r-pnext" title="الصفحة التالية" aria-label="الصفحة التالية">${ic('chevL', 20)}</button>
+      </div>
       <div class="dock">
         <div class="alert-bar" id="r-alert" hidden></div>
         <div class="interim" id="r-interim">${manual ? 'متصفحك لا يدعم الاستماع الآلي: وضع التسميع الذاتي (اضغط ✓ لكل كلمة قرأتها، ✗ إن أخطأت)' : 'اضغط على الميكروفون وابدأ القراءة'}</div>
@@ -576,7 +622,7 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
             <button class="chip-btn" id="r-err">${ic('alert', 19)} الأخطاء <span class="cnt" id="r-cnt" hidden>0</span></button>
             <button class="chip-btn round" id="r-hint" title="لم أتذكّر: أظهر الكلمة" aria-label="أظهر الكلمة">${ic('bulb', 21)}</button>
             ${manual ? `<button class="chip-btn round" id="r-ok" title="قرأتها صحيحة">${ic('check', 21)}</button><button class="chip-btn round" id="r-bad" title="أخطأت">${ic('x', 21)}</button>` : ''}
-            ${test ? '<button class="chip-btn" id="r-giveup">لا أعرف</button>' : ''}
+            ${test ? '<button class="chip-btn" id="r-giveup">لا أعرف</button><button class="chip-btn" id="r-skipall">تخطَّ الاختبار</button>' : ''}
             <button class="chip-btn" id="r-finish" hidden>${ic('check', 19)} إنهاء</button>
           </div>
           <button class="fab" id="r-mic" aria-label="ابدأ">${ic('mic', 36)}</button>
@@ -584,7 +630,21 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
       </div>`;
     document.body.appendChild(room);
     document.body.style.overflow = 'hidden';
-    const spans = $$('.w', room);
+    const spans = $$('.w[data-i]', room);
+    // الصفحات: تتبع موضع القراءة وحدها، ويمكن للطالب أن يقلّبها (فتتوقّف المتابعة حتى يواصل القراءة)
+    let follow = true;
+    const pg = pager($('#r-text', room), {
+      onChange: (p, manual, k, n) => {
+        $('#r-pnum', room).textContent = `صفحة ${Quran.arNum(p)}${n > 1 ? ` · ${Quran.arNum(k + 1)} من ${Quran.arNum(n)}` : ''}`;
+        $('#r-pprev', room).disabled = k === 0;
+        $('#r-pnext', room).disabled = k === n - 1;
+        if (manual) follow = false;
+      },
+    });
+    const pageOfWord = (i) => M.ayahs[sess.words[Math.min(i, sess.words.length - 1)].ayah - 1].page;
+    pg.showPage(pageOfWord(startWord));
+    $('#r-pprev', room).onclick = () => pg.prev();
+    $('#r-pnext', room).onclick = () => pg.next();
     const ayEls = new Map($$('.ay', room).map((el) => [Number(el.dataset.ayah), el]));
     // الكلمات قبل موضع البداية (اختبار خطأ سابق) تظهر خافتة
     for (let i = 0; i < startWord; i++) spans[i]?.classList.add('prev');
@@ -621,8 +681,13 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
         $('#r-cont', room).onclick = () => (sess.skipAhead(), paint());
         $('#r-disp', room).onclick = () => (sess.dispute(), toast('أُحيل الموضع إلى المشرف للمراجعة'), paint());
       } else al.hidden = true;
+      // انتهت الصفحة: تنقلب إلى التالية وحدها
+      if (follow && snap.pos < sess.words.length) {
+        const p = pageOfWord(snap.pos);
+        if (p !== pg.pageOf(pg.index)) pg.showPage(p);
+      }
       const next = spans[snap.pos];
-      if (next && started !== null) {
+      if (next && started !== null && follow) {
         const box = $('.mushaf', room);
         const r = next.getBoundingClientRect();
         if (r.top > box.clientHeight * 0.6 || r.top < 80) next.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -644,11 +709,10 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
             // «ما سمعه النظام»: يُحفظ مع المقطع ليراجعه المشرف (ولتحسين المسمّع)
             if (log.length < 400) log.push({ s: Math.round((Date.now() - (started || Date.now())) / 100) / 10 + elapsed, t: raw || t, a: alts.slice(0, 4) });
             sess.feed(t, alts);
-            $('#r-interim', room).textContent = t;
+            follow = true; // واصل القراءة: الصفحة تعود إلى موضعه
             paint();
           },
           onInterim: (t) => {
-            if (t) $('#r-interim', room).textContent = t;
             paint(t ? sess.preview(t) : null);
           },
           onError: (m) => {
@@ -670,7 +734,7 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
       startTimer();
       $('#r-mic', room).classList.add('live');
       $('#r-mic', room).innerHTML = '<span class="sq"></span>';
-      $('#r-interim', room).textContent = manual ? 'اقرأ ثم اضغط ✓ أو ✗' : 'أستمع إليك…';
+      $('#r-interim', room).textContent = manual ? 'اقرأ ثم اضغط ✓ أو ✗' : 'أستمع إليك… اقرأ بصوت واضح';
       paint();
     };
     const pause = () => {
@@ -731,6 +795,11 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
         cancel: 'إغلاق',
       });
     };
+    // تخطّي ما بقي من الاختبار: يُحفظ ما أُجيب عنه، والطالب ينتقل إلى التسميع
+    $('#r-skipall', room)?.addEventListener('click', () => {
+      S.skipTests = true;
+      finish();
+    });
     $('#r-giveup', room)?.addEventListener('click', () => {
       gaveUp = true;
       finish();
