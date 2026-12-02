@@ -9,7 +9,7 @@
     "dev": "node scripts/dev.mjs",
     "test": "node --test test/*.test.js",
     "db:migrate": "node scripts/migrate.mjs",
-    "deploy:trial": "wrangler deploy --env=\"\"",
+    "deploy": "wrangler deploy --env=\"\"",
     "check": "wrangler deploy --dry-run --outdir .wrangler/dry"
   },
   "dependencies": {

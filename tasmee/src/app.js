@@ -29,7 +29,7 @@ const MAX_FAILURES = 8;
 
 // إعدادات البيئة (wrangler.toml / متغيّرات Cloudflare)
 export function config(env = {}) {
-  const trial = String(env.TRIAL ?? '1') !== '0';
+  const trial = String(env.TRIAL ?? '0') === '1';
   return {
     trial,
     maxStudents: trial ? Number(env.TRIAL_MAX_STUDENTS) || 15 : Infinity,

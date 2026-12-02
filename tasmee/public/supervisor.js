@@ -2,7 +2,7 @@
 const Supervisor = (() => {
   const st = { who: null, M: null, timer: null, students: null };
   const STATUS = {
-    scheduled: ['مبرمج', 'gray'],
+    scheduled: ['يُفتح آليًا في موعده', 'gray'],
     open: ['● الغرفة مفتوحة', ''],
     done: ['انتهت', ''],
     absent: ['غياب', 'red'],
@@ -117,7 +117,7 @@ const Supervisor = (() => {
   const apptActions = (a) => {
     const b = [];
     if (a.status === 'scheduled') {
-      b.push(`<button class="btn accent small" data-ap="open" data-id="${a.id}">فتح الغرفة</button>`);
+      b.push(`<button class="btn ghost small" data-ap="open" data-id="${a.id}" title="الغرفة تُفتح وحدها في الموعد؛ هذا للفتح قبله">افتح الآن</button>`);
       b.push(`<button class="btn ghost small" data-ap="absent" data-id="${a.id}">غياب</button>`);
       b.push(`<button class="btn ghost small" data-ap="cancel" data-id="${a.id}">إلغاء</button>`);
     } else if (a.status === 'open') b.push(`<button class="btn danger small" data-ap="close" data-id="${a.id}" data-name="${esc(a.full_name)}">غلق الغرفة</button>`);
@@ -155,7 +155,7 @@ const Supervisor = (() => {
         } else {
           try {
             await send();
-            toast(action === 'open' ? 'فُتحت الغرفة: يمكن للطالب الدخول الآن' : 'تمّ');
+            toast(action === 'open' ? 'فُتحت الغرفة الآن (وتبقى مفتوحة حتى تغلقها)' : 'تمّ');
           } catch (e) {
             toast(e.message);
           }
@@ -170,7 +170,7 @@ const Supervisor = (() => {
     $('#app').innerHTML = `${shell('students')}
     <div class="wrap wide">
       <div class="section-title"><h2>الطلبة (${list.length})</h2><button class="btn accent" id="add">+ طالب جديد</button></div>
-      <p class="muted small">لا يدخل الغرفة إلا طالب مسجّل هنا، بحسابه، وفي موعد فتحتَ له فيه الغرفة.</p>
+      <p class="muted small">لا يدخل الغرفة إلا طالب مسجّل هنا، بحسابه، وفي موعده: الغرفة تُفتح وحدها قبل الموعد بخمس دقائق وتُغلق بانتهاء مدّته.</p>
       <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>الطالب</th><th>اسم المستخدم</th><th>المحفوظ</th><th>الحصص</th><th>أخطاء للمراجعة</th><th>الموعد القادم</th><th>آخر دخول</th><th></th></tr></thead><tbody>
       ${list.map((s) => `<tr style="${s.active ? '' : 'opacity:.5'}"><td><a href="#/s/student/${s.id}"><b>${esc(s.full_name)}</b></a>${s.badges ? ` <span title="أوسمة">🏅${s.badges}</span>` : ''}${s.active ? '' : ' <span class="pill gray">موقوف</span>'}</td>
         <td dir="ltr" style="text-align:end">${esc(s.username)}</td><td>${pct(s.memorized_ayahs, 6214)}%</td><td>${s.recitations}</td>

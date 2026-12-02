@@ -183,6 +183,9 @@ test('tasmee: supervisor registers students, opens the room; students only enter
   // المشرف يغلق الغرفة ويحدّد الواجب
   await admin('PATCH', `/api/tasmee/appointments/${a1}`, { action: 'close', homework: 'مراجعة سورة الإخلاص' });
   assert.strictEqual((await st('GET', '/api/tasmee/me/room')).body.open, false);
+  // مقطع كان يُقرأ لحظة الغلق: يُقبل حفظه خلال 15 دقيقة، وبعدها لا
+  assert.strictEqual((await st('POST', '/api/tasmee/me/recitations', { from_ayah: 1, to_ayah: 7 })).status, 201);
+  await pool.query(`UPDATE quran_appointments SET closed_at = now() - interval '20 minutes' WHERE id = $1`, [a1]);
   assert.strictEqual((await st('POST', '/api/tasmee/me/recitations', { from_ayah: 1, to_ayah: 7 })).status, 403);
   let me = (await st('GET', '/api/tasmee/me')).body;
   assert.strictEqual(me.student.homework, 'مراجعة سورة الإخلاص');
@@ -261,4 +264,34 @@ test('tasmee: supervisor registers students, opens the room; students only enter
   // حماية من التخمين: بعد 8 محاولات فاشلة يُغلق الدخول مؤقتًا
   for (let k = 0; k < 8; k++) await call('POST', '/api/tasmee/login', { username: 'bbb2', password: 'xxxx' });
   assert.strictEqual((await call('POST', '/api/tasmee/login', { username: 'bbb2', password: '1234' })).status, 429);
+});
+
+test('rooms open by themselves at the scheduled time and close after it; past unattended slots become absences', async () => {
+  const admin = await adminLogin('admin', 'admin-pass-123');
+  const c = await admin('POST', '/api/tasmee/students', { full_name: 'آلي', username: 'auto1', password: '1234' });
+  // الطالبة السابقة حُذفت؟ لا: النسخة التجريبية محدودة في هذا الملف (3 طلبة) — نحذف واحدًا إن لزم
+  let sid = c.body.student?.id;
+  if (!sid) {
+    const list = (await admin('GET', '/api/tasmee/students')).body.students;
+    await admin('DELETE', `/api/tasmee/students/${list.find((s) => s.username === 'ccc3').id}`);
+    sid = (await admin('POST', '/api/tasmee/students', { full_name: 'آلي', username: 'auto1', password: '1234' })).body.student.id;
+  }
+  const st = await studentLogin('auto1', '1234');
+  // موعد بعد ساعة: الغرفة مغلقة
+  await admin('POST', '/api/tasmee/appointments', { student_id: sid, starts_at: new Date(Date.now() + 3600e3).toISOString() });
+  assert.strictEqual((await st('POST', '/api/tasmee/me/enter')).status, 403);
+  // موعد بعد 3 دقائق: تُفتح قبله بخمس دقائق، دون أن يفعل المشرف شيئًا
+  const soon = (await admin('POST', '/api/tasmee/appointments', { student_id: sid, starts_at: new Date(Date.now() + 3 * 60e3).toISOString(), duration_min: 30 })).body.ids[0];
+  assert.strictEqual((await st('GET', '/api/tasmee/me')).body.room?.id, soon);
+  assert.strictEqual((await st('POST', '/api/tasmee/me/enter')).status, 200);
+  assert.strictEqual((await st('POST', '/api/tasmee/me/recitations', { kind: 'main', from_ayah: 1, to_ayah: 1, words_total: 4, ayahs_read: 1 })).status, 201);
+  // انتهى الوقت (نحاكيه بإرجاع الموعد ساعة إلى الوراء): تُغلق وحدها ويُحسب حضورًا
+  await pool.query(`UPDATE quran_appointments SET starts_at = now() - interval '2 hours' WHERE id = $1`, [soon]);
+  assert.strictEqual((await st('GET', '/api/tasmee/me/room')).body.open, false);
+  const done = (await admin('GET', `/api/tasmee/students/${sid}`)).body.appointments.find((a) => a.id === soon);
+  assert.strictEqual(done.status, 'done');
+  // موعد مضى دون دخول: غياب آليًا
+  const missed = (await admin('POST', '/api/tasmee/appointments', { student_id: sid, starts_at: new Date(Date.now() - 3 * 3600e3).toISOString(), duration_min: 30 })).body.ids[0];
+  const prof = (await admin('GET', `/api/tasmee/students/${sid}`)).body;
+  assert.strictEqual(prof.appointments.find((a) => a.id === missed).status, 'absent');
 });

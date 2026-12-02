@@ -109,6 +109,33 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
   // الموعد المفتوح الآن لهذا الطالب (الغرفة مفتوحة)
   const openAppointment = (studentId) =>
     one(`SELECT * FROM quran_appointments WHERE student_id = $1 AND status = 'open' ORDER BY opened_at DESC LIMIT 1`, [studentId]);
+  // ⏰ الغرفة تُفتح وحدها في الموعد الذي حدّده الأستاذ (قبله بـ 5 دقائق) وتُغلق وحدها بانتهاء مدّته (بعدها بـ 10 دقائق).
+  // ما فتحه المشرف يدويًا (opened_by) يبقى مفتوحًا حتى يغلقه. موعد مضى دون دخول = غياب.
+  const OPEN_EARLY = "interval '5 minutes'";
+  const CLOSE_GRACE = "interval '10 minutes'";
+  async function settle() {
+    await pool.query(
+      `UPDATE quran_appointments SET status = 'open', opened_at = COALESCE(opened_at, now()), opened_by = NULL, closed_at = NULL
+       WHERE status = 'scheduled' AND now() >= starts_at - ${OPEN_EARLY} AND now() < starts_at + make_interval(mins => duration_min)`
+    );
+    await pool.query(
+      `UPDATE quran_appointments SET status = CASE WHEN entered_at IS NULL THEN 'absent' ELSE 'done' END, closed_at = now(),
+         left_at = CASE WHEN entered_at IS NOT NULL THEN COALESCE(left_at, now()) END
+       WHERE status = 'open' AND opened_by IS NULL AND now() >= starts_at + make_interval(mins => duration_min) + ${CLOSE_GRACE}`
+    );
+    await pool.query(
+      `UPDATE quran_appointments SET status = 'absent', closed_at = now()
+       WHERE status = 'scheduled' AND now() >= starts_at + make_interval(mins => duration_min)`
+    );
+  }
+  // حفظ مقطع انتهى وقته أثناء القراءة: نقبله إن أُغلقت الغرفة منذ أقل من 15 دقيقة
+  const roomForSaving = async (studentId) =>
+    (await openAppointment(studentId)) ||
+    one(
+      `SELECT * FROM quran_appointments WHERE student_id = $1 AND status = 'done' AND entered_at IS NOT NULL AND closed_at > now() - interval '15 minutes'
+       ORDER BY closed_at DESC LIMIT 1`,
+      [studentId]
+    );
   const notice = (studentId, kind, title, body = null) =>
     pool.query('INSERT INTO quran_notices (student_id, kind, title, body) VALUES ($1, $2, $3, $4)', [studentId, kind, title, body]);
 
@@ -185,6 +212,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
 
   // ---------- الطالب: لوحته ----------
   route('GET', '/api/tasmee/me', null, async ({ request }) => {
+    await settle();
     const s = await studentOf(request);
     const settings = await getSetting();
     const room = await openAppointment(s.id);
@@ -267,9 +295,10 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
   // ---------- الغرفة ----------
   // الدخول: فقط إذا فتح المشرف الغرفة لموعد هذا الطالب. يعيد برنامج الاختبارات القبلية.
   route('POST', '/api/tasmee/me/enter', null, async ({ request }) => {
+    await settle();
     const s = await studentOf(request);
     const room = await openAppointment(s.id);
-    if (!room) throw new HttpError(403, 'الغرفة مغلقة: لا يمكنك الدخول إلا في موعدك وبعد أن يفتح المشرف الغرفة');
+    if (!room) throw new HttpError(403, 'الغرفة مغلقة: تُفتح وحدها في موعدك (قبله بخمس دقائق)');
     if (!room.entered_at) await pool.query('UPDATE quran_appointments SET entered_at = now() WHERE id = $1', [room.id]);
     else if (room.left_at) await pool.query('UPDATE quran_appointments SET left_at = NULL WHERE id = $1', [room.id]);
     const settings = await getSetting();
@@ -294,6 +323,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
   });
   // الغرفة ما زالت مفتوحة؟ (الواجهة تسأل كل دقيقة: إن أغلقها المشرف تتوقّف الحصة)
   route('GET', '/api/tasmee/me/room', null, async ({ request }) => {
+    await settle();
     const s = await studentOf(request);
     const room = await openAppointment(s.id);
     return { open: !!room };
@@ -302,7 +332,8 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
   // نهاية مقطع تسميع أو اختبار: النتائج تُحفظ، والذاكرة الذكية تتحدّث
   route('POST', '/api/tasmee/me/recitations', null, async ({ request, body }) => {
     const s = await studentOf(request);
-    const room = await openAppointment(s.id);
+    await settle();
+    const room = await roomForSaving(s.id);
     if (!room) throw new HttpError(403, 'الغرفة مغلقة');
     const kind = RECITATION_KINDS.includes(body.kind) ? body.kind : 'main';
     const from = ayahId(body.from_ayah, 'بداية المقطع');
@@ -458,6 +489,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
   }
 
   route('GET', '/api/tasmee/students', 'sup', async ({ user }) => {
+    await settle();
     const rows = await all(
       `SELECT ${STUDENT_COLS},
          (SELECT COUNT(*)::int FROM quran_recitations r WHERE r.student_id = s.id) AS recitations,
@@ -513,6 +545,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
 
   // ملف الطالب الكامل: الإحصائيات، الحصص، الأخطاء، الذاكرة، المواعيد، التطوّر
   route('GET', '/api/tasmee/students/:id', 'sup', async ({ user, params }) => {
+    await settle();
     const s = await one(`SELECT ${STUDENT_COLS} FROM quran_students s WHERE s.id = $1`, [params.id]);
     if (!s) throw new HttpError(404, 'الطالب غير موجود');
     const recitations = await all(
@@ -642,6 +675,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
   };
 
   route('GET', '/api/tasmee/appointments', 'sup', async ({ user, query }) => {
+    await settle();
     const from = query.get('from') ? when(query.get('from'), 'البداية') : new Date(Date.now() - 7 * 86400000).toISOString();
     const to = query.get('to') ? when(query.get('to'), 'النهاية') : new Date(Date.now() + 30 * 86400000).toISOString();
     return {
@@ -725,6 +759,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
 
   // ---------- لوحة المشرف ----------
   route('GET', '/api/tasmee/overview', 'sup', async ({ user, query }) => {
+    await settle();
     const dayStart = query.get('day_start') ? when(query.get('day_start'), 'اليوم') : new Date(new Date().setUTCHours(0, 0, 0, 0)).toISOString();
     const dayEnd = new Date(new Date(dayStart).getTime() + 86400000).toISOString();
     const today = await all(
@@ -815,6 +850,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
   }
 
   route('GET', '/api/tasmee/ranking', 'sup', async ({ user, query }) => {
+    await settle();
     const period = query.get('period') || 'month';
     let range;
     let key;
@@ -856,6 +892,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
 
   // تقرير فترة (يومي / أسبوعي / شهري): لكل طالب ما أنجزه، أخطاؤه، الأخطاء القديمة التي تجاوزها والتي يكرّرها
   route('GET', '/api/tasmee/report', 'sup', async ({ user, query }) => {
+    await settle();
     const period = ['day', 'week', 'month'].includes(query.get('period')) ? query.get('period') : 'week';
     let from;
     let to;

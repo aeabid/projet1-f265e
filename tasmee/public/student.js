@@ -28,7 +28,7 @@ function loginView(as = 'student') {
         <p class="err" id="lerr" hidden></p>
         <button class="btn accent block" style="margin-top:1rem">دخول</button>
       </form>
-      <p class="muted small">${sup ? 'حسابات المشرفين يُنشئها المشرف العام.' : 'الحساب يُنشئه المشرف. لا يمكن الدخول إلى الغرفة إلا في موعدك وبعد أن يفتحها المشرف.'}</p>
+      <p class="muted small">${sup ? 'حسابات المشرفين يُنشئها المشرف العام.' : 'الحساب يُنشئه المشرف. غرفة التسميع تُفتح وحدها في موعدك.'}</p>
       ${S.version?.at ? `<p class="muted small" style="margin-top:2rem">آخر تحديث: ${fmtDate(S.version.at)} · <span dir="ltr">${esc(S.version.id)}</span></p>` : ''}
     </div>`;
   $$('[data-as]').forEach((b) => (b.onclick = () => loginView(b.dataset.as)));
@@ -106,9 +106,9 @@ function homeView() {
   const memPct = pct(m.memorized_ayahs, m.total_ayahs);
   const first = String(s.full_name).trim().split(/\s+/)[0];
   const room = m.room
-    ? `<button class="big-cta" id="enter"><span class="mic">${ic('mic', 30)}</span><span><b>الغرفة مفتوحة — ادخل الآن</b><span>نبدأ باختبار قصير في أخطائك السابقة، ثم التسميع.</span></span></button>`
+    ? `<button class="big-cta" id="enter"><span class="mic">${ic('mic', 30)}</span><span><b>الغرفة مفتوحة — ادخل الآن</b><span>موعدك الآن: اختر ما ستسمّعه وابدأ.</span></span></button>`
     : `<div class="card closed-room"><span class="lock">${ic('lock', 24)}</span><div><b>الغرفة مغلقة</b><div class="muted small">${
-        m.next ? `موعدك القادم <b style="color:var(--text)">${fmtDate(m.next.starts_at)}</b> · ${m.next.duration_min} دقيقة. يفتح المشرف الغرفة في موعدك.` : 'لا يوجد موعد مبرمج. تواصل مع المشرف لتحديد موعد.'
+        m.next ? `موعدك القادم <b style="color:var(--text)">${fmtDate(m.next.starts_at)}</b> · ${m.next.duration_min} دقيقة. تُفتح الغرفة وحدها في موعدك.` : 'لا يوجد موعد مبرمج. تواصل مع المشرف لتحديد موعد.'
       }</div></div></div>`;
   const today = new Date().toISOString().slice(0, 10);
   const hist = new Map(m.wird.history.map((x) => [x.day, x.done]));
@@ -316,8 +316,9 @@ async function roomEnter() {
   for (const g of groups.slice(0, plan.tests.similar || 0)) tests.push({ kind: 'similar', ayah: g[Math.floor(Math.random() * g.length)], group: g });
   const pool = memIds.filter((id) => M.ayahs[id - 1].aya > 1 || id > 1);
   for (let k = 0; k < (plan.tests.random || 0) && pool.length; k++) tests.push({ kind: 'random', ayah: pool[Math.floor(Math.random() * pool.length)] });
-  if (tests.length) testsIntro(tests);
-  else chooseSegment();
+  S.tests = tests;
+  S.testsDone = false;
+  chooseSegment();
 }
 
 function testsIntro(tests) {
@@ -348,6 +349,7 @@ async function runTests(tests) {
   const time = { weak: 0, similar: 0, random: 0 };
   const logs = { weak: [], similar: [], random: [] };
   S.skipTests = false;
+  S.testsDone = true;
   for (let k = 0; k < tests.length; k++) {
     if (S.closed || S.skipTests) break;
     const t = tests[k];
@@ -448,6 +450,10 @@ function chooseSegment() {
   const cont = last && last.to_ayah < M.ayahs.length ? last.to_ayah + 1 : null;
   const opt = (n, label) => `<option value="${n}">${label}</option>`;
   $('#app').innerHTML = `${studentShell('home')}<div class="wrap">
+    ${S.tests?.length && !S.testsDone ? `<div class="card" style="display:flex;align-items:center;gap:.9rem">
+      <span class="lead" style="width:46px;height:46px;border-radius:14px;background:var(--gold-soft);color:var(--gold);display:grid;place-items:center;flex:none">${ic('target', 22)}</span>
+      <div style="flex:1"><b>اختبار قبلي (اختياري)</b><div class="muted small">${S.tests.filter((t) => t.kind === 'weak').length ? `${S.tests.filter((t) => t.kind === 'weak').length} من أخطائك السابقة، ` : ''}والمتشابهات وأسئلة من محفوظك</div></div>
+      <button class="btn ghost small" id="do-tests">ابدأ</button></div>` : ''}
     <div class="card">
       <h2>ماذا ستسمّع؟</h2>
       ${cont ? `<button class="btn ghost block" id="cont" style="margin-bottom:.8rem">${ic('back', 18)} أكمل من حيث توقفت: ${esc(M.ref(cont))}</button>` : ''}
@@ -517,6 +523,7 @@ function chooseSegment() {
     go(from, to, label);
   };
   $('#leave').onclick = leaveRoom;
+  $('#do-tests')?.addEventListener('click', () => testsIntro(S.tests));
 }
 
 async function leaveRoom() {
