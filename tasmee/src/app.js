@@ -195,7 +195,7 @@ export async function handle(request, { pool, env = {}, audio = null, waitUntil 
       route: (...a) => local.push(compile(...a)),
       one: async (q, p = []) => (await pool.query(q, p)).rows[0] || null,
       all: async (q, p = []) => (await pool.query(q, p)).rows,
-      pool, HttpError, text, cfg, audio, waitUntil,
+      pool, HttpError, text, cfg, audio, waitUntil, env,
     });
     const match = [...routes, ...local].filter((r) => r.re.test(url.pathname)).find((r) => r.method === request.method);
     if (!match) throw new HttpError(404, 'غير موجود');

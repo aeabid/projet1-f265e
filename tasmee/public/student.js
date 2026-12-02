@@ -7,6 +7,7 @@ async function boot() {
     who = await api('GET', '/api/tasmee/whoami');
   } catch {}
   $('#trial-bar').hidden = !who.trial;
+  S.version = who.version;
   if (who.role === 'supervisor') return Supervisor.start(who);
   if (who.role === 'student') return studentStart();
   loginView();
@@ -28,6 +29,7 @@ function loginView(as = 'student') {
         <button class="btn accent block" style="margin-top:1rem">دخول</button>
       </form>
       <p class="muted small">${sup ? 'حسابات المشرفين يُنشئها المشرف العام.' : 'الحساب يُنشئه المشرف. لا يمكن الدخول إلى الغرفة إلا في موعدك وبعد أن يفتحها المشرف.'}</p>
+      ${S.version?.at ? `<p class="muted small" style="margin-top:2rem">آخر تحديث: ${fmtDate(S.version.at)} · <span dir="ltr">${esc(S.version.id)}</span></p>` : ''}
     </div>`;
   $$('[data-as]').forEach((b) => (b.onclick = () => loginView(b.dataset.as)));
   $('#lf').onsubmit = async (e) => {

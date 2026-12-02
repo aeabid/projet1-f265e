@@ -68,7 +68,7 @@ function monthRange(month) {
   return [new Date(Date.UTC(y, m - 1, 1)).toISOString(), new Date(Date.UTC(y, m, 1)).toISOString()];
 }
 
-export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, audio, waitUntil }) {
+export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, audio, waitUntil, env = {} }) {
   // اليوم حسب توقيت المركز (تونس)
   const localDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(d);
   const bad = (m) => new HttpError(400, m);
@@ -171,7 +171,9 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
 
   // من أنا؟ مشرف، أو طالب، أو لا أحد — ومعها: هل هذه نسخة تجريبية
   route('GET', '/api/tasmee/whoami', null, async ({ sup, request }) => {
-    const base = { trial: cfg.trial, center: cfg.centerName };
+    // النسخة المنشورة (Cloudflare): للتأكّد أن التحديث الأخير وصل
+    const v = env.CF_VERSION_METADATA;
+    const base = { trial: cfg.trial, center: cfg.centerName, version: v ? { id: String(v.id || '').slice(0, 8), at: v.timestamp || null } : null };
     if (sup) return { ...base, role: 'supervisor', admin: sup.role === 'admin', name: sup.full_name };
     try {
       const s = await studentOf(request);

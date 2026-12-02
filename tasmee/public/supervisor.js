@@ -505,7 +505,8 @@ const Supervisor = (() => {
       ${r2 ? '' : '<p class="small" style="color:var(--warn)">مخزن التسجيلات (Cloudflare R2) غير مربوط بعد: انظر README.</p>'}
       <label>تُحذف التسجيلات آليًا بعد (يوم)</label><input name="audio_days" type="number" min="1" max="365" value="${s.audio_days}">
       <p class="muted small">الاستماع والمقارنة يتمّان في متصفّح الطالب عبر خدمة التعرّف على الصوت في المتصفح (Google في Chrome، Apple في Safari). لا يُحفظ الصوت في المنصة إلا إذا فعّلت الخيار أعلاه.</p>
-      <button class="btn accent block" style="margin-top:1rem">حفظ</button></form></div>`;
+      <button class="btn accent block" style="margin-top:1rem">حفظ</button></form>
+    ${st.who.version?.at ? `<p class="muted small" style="text-align:center">آخر تحديث للمنصة: ${fmtDate(st.who.version.at)} · <span dir="ltr">${esc(st.who.version.id)}</span></p>` : ''}</div>`;
     $('#sf').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target;
