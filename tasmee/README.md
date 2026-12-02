@@ -28,7 +28,7 @@
    npx wrangler login
    npx wrangler secret put DATABASE_URL      # رابط Neon
    npx wrangler secret put ADMIN_PASSWORD    # كلمة سر المشرف العام (admin) عند أوّل تشغيل
-   npm run deploy:trial                      # → https://musammi-trial.<حسابك>.workers.dev
+   npm run deploy:trial                      # → https://projet1-f265e.<حسابك>.workers.dev
    ```
 4. **(اختياري) تسجيلات الصوت:** `npx wrangler r2 bucket create musammi-trial-audio`، ثم أزل التعليق عن `[[r2_buckets]]` في `wrangler.toml` وأعد النشر، وفعّل الخيار من «الإعدادات».
 5. ادخل بـ «مشرف» → `admin` وكلمة السر، وغيّرها من «الإعدادات ← حسابي»، ثم أضف المشرفين والطلبة.

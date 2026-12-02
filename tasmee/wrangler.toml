@@ -1,6 +1,6 @@
 # 📖 المسمّع الذكي — Cloudflare Workers (+ الملفات الثابتة) و Neon
 # المرحلة الحالية: نسخة تجريبية فقط (TRIAL = "1").
-name = "musammi-trial"
+name = "projet1-f265e"
 main = "src/worker.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
