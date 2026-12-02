@@ -308,7 +308,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
     // الأخطاء التي ما زال يعاني منها: الأكثر تكرارًا أوّلًا، ثم الأقدم مراجعة
     const weak = await all(
       `SELECT ayah, word, kind, expected, count, streak FROM quran_weak_spots
-       WHERE student_id = $1 AND status = 'active' ORDER BY count DESC, last_at ASC LIMIT $2`,
+       WHERE student_id = $1 AND status = 'active' AND kind <> 'tajweed' ORDER BY count DESC, last_at ASC LIMIT $2`,
       [s.id, Math.max(0, Math.min(Number(settings.tests_weak) || 0, 20))]
     );
     return {
@@ -462,7 +462,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
     const s = await studentOf(request);
     return {
       weak: await all(
-        `SELECT ayah, word, kind, expected, count, streak, retest_pass, retest_fail, status, first_at, last_at, mastered_at
+        `SELECT ayah, word, kind, rule, expected, count, streak, retest_pass, retest_fail, status, first_at, last_at, mastered_at
          FROM quran_weak_spots WHERE student_id = $1 ORDER BY status, count DESC, last_at DESC LIMIT 300`,
         [s.id]
       ),
@@ -575,12 +575,12 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
       [s.id]
     );
     const mistakes = await all(
-      `SELECT id, recitation_id, ayah, word, kind, expected, heard, dismissed, created_at FROM quran_mistakes
+      `SELECT id, recitation_id, ayah, word, kind, rule, expected, heard, dismissed, created_at FROM quran_mistakes
        WHERE student_id = $1 ORDER BY created_at DESC LIMIT 500`,
       [s.id]
     );
     const weak = await all(
-      `SELECT ayah, word, kind, expected, count, streak, retest_pass, retest_fail, status, first_at, last_at, mastered_at
+      `SELECT ayah, word, kind, rule, expected, count, streak, retest_pass, retest_fail, status, first_at, last_at, mastered_at
        FROM quran_weak_spots WHERE student_id = $1 ORDER BY status, count DESC, last_at DESC`,
       [s.id]
     );
@@ -661,6 +661,33 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
     return { ok: true };
   });
 
+  // 📚 المشرف يسجّل خطأ تجويد في مقطع (سمعه في الحصة أو في التسجيل): الكلمة + باب التجويد + ملاحظة
+  const RULE_RE = /^[a-z_0-9]{2,30}$/;
+  route('POST', '/api/tasmee/recitations/:id/mistakes', 'sup', async ({ params, body }) => {
+    const r = await one('SELECT id, student_id, from_ayah, to_ayah FROM quran_recitations WHERE id = $1', [params.id]);
+    if (!r) throw new HttpError(404, 'المقطع غير موجود');
+    const ayah = ayahId(body.ayah);
+    if (ayah < r.from_ayah || ayah > r.to_ayah) throw bad('الآية خارج المقطع');
+    const word = int(body.word ?? 0, 'رقم الكلمة', 0, 500);
+    const kind = body.kind === 'tajweed' || !MISTAKE_KINDS[body.kind] || body.kind === 'uncertain' ? 'tajweed' : body.kind;
+    const rule = kind === 'tajweed' ? String(body.rule || '') : null;
+    if (kind === 'tajweed' && !RULE_RE.test(rule)) throw bad('اختر باب التجويد');
+    const expected = text(body.expected, { max: 120, name: 'الكلمة' });
+    const note = text(body.note, { max: 200, name: 'الملاحظة' });
+    await pool.query(
+      `INSERT INTO quran_mistakes (student_id, recitation_id, ayah, word, kind, rule, expected, heard) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [r.student_id, r.id, ayah, word, kind, rule, expected, note ? `(المشرف) ${note}` : '(المشرف)']
+    );
+    await pool.query('UPDATE quran_recitations SET errors = errors + 1 WHERE id = $1', [r.id]);
+    await pool.query(
+      `INSERT INTO quran_weak_spots (student_id, ayah, word, kind, rule, expected) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (student_id, ayah, word) DO UPDATE SET count = quran_weak_spots.count + 1, kind = $4, rule = COALESCE($5, quran_weak_spots.rule),
+         streak = 0, status = 'active', mastered_at = NULL, last_at = now()`,
+      [r.student_id, ayah, word, kind, rule, expected]
+    );
+    return [201, { ok: true }];
+  });
+
   // المشرف يضيف خطأ لاحظه بنفسه (أو يغيّر حالة موضع في الذاكرة)
   route('PUT', '/api/tasmee/students/:id/weak', 'sup', async ({ user, params, body }) => {
     const ayah = ayahId(body.ayah);
@@ -674,10 +701,11 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
       );
     } else {
       const kind = MISTAKE_KINDS[body.kind] && body.kind !== 'uncertain' ? body.kind : 'wrong';
+      const rule = kind === 'tajweed' && RULE_RE.test(String(body.rule || '')) ? body.rule : null;
       await pool.query(
-        `INSERT INTO quran_weak_spots (student_id, ayah, word, kind, expected) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (student_id, ayah, word) DO UPDATE SET count = quran_weak_spots.count + 1, kind = $4, streak = 0, status = 'active', last_at = now()`,
-        [params.id, ayah, word, kind, text(body.expected, { max: 120, name: 'الكلمة' })]
+        `INSERT INTO quran_weak_spots (student_id, ayah, word, kind, rule, expected) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (student_id, ayah, word) DO UPDATE SET count = quran_weak_spots.count + 1, kind = $4, rule = COALESCE($5, quran_weak_spots.rule), streak = 0, status = 'active', last_at = now()`,
+        [params.id, ayah, word, kind, rule, text(body.expected, { max: 120, name: 'الكلمة' })]
       );
     }
     return { ok: true };

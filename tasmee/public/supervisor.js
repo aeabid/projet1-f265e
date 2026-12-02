@@ -297,14 +297,14 @@ const Supervisor = (() => {
           <button class="btn danger small" data-mk="confirm" data-id="${m.id}">خطأ</button><button class="btn ghost small" data-mk="dismiss" data-id="${m.id}">صحيح</button></div>`).join('')}</div></div>` : ''}
       <div class="card"><div class="row between"><h3>الذاكرة الذكية: الأخطاء التي ما زال يعاني منها (${weakActive.length})</h3><button class="btn ghost small no-print" id="addweak">+ خطأ لاحظته</button></div>
         <div class="tbl-wrap"><table class="tbl"><thead><tr><th>الموضع</th><th>الكلمة</th><th>النوع</th><th>التكرار</th><th>إعادة الاختبار</th><th>آخر مرة</th><th></th></tr></thead><tbody>
-        ${d.weak.map((w) => `<tr style="${w.status === 'mastered' ? 'opacity:.55' : ''}"><td>${esc(M.ref(w.ayah))}</td><td class="q">${ctx(w.ayah, w.word)}</td><td>${esc(KIND_AR[w.kind])}</td><td><b>${w.count}</b></td>
+        ${d.weak.map((w) => `<tr style="${w.status === 'mastered' ? 'opacity:.55' : ''}"><td>${esc(M.ref(w.ayah))}</td><td class="q">${ctx(w.ayah, w.word)}</td><td>${esc(KIND_AR[w.kind])}${w.rule ? `<div class="small"><a href="${lessonUrl(w.rule)}" target="_blank" rel="noopener">${esc(tajweedRule(w.rule)?.name || w.rule)}</a></div>` : ''}</td><td><b>${w.count}</b></td>
           <td>✓${w.retest_pass} ✗${w.retest_fail}</td><td class="small">${w.status === 'mastered' ? `<span class="pill">أتقنه ${fmtDate(w.mastered_at, false)}</span>` : fmtDate(w.last_at, false)}</td>
           <td class="no-print"><button class="btn ghost small" data-weak="${w.status === 'mastered' ? 'active' : 'mastered'}" data-a="${w.ayah}" data-w="${w.word}">${w.status === 'mastered' ? 'إرجاع' : 'أتقنه'}</button>
           <button class="btn ghost small" data-weak="delete" data-a="${w.ayah}" data-w="${w.word}">حذف</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">لا أخطاء مسجّلة.</td></tr>'}</tbody></table></div></div>
       <div class="card"><h3>الحصص والمقاطع</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>التاريخ</th><th>النوع</th><th>المقطع</th><th>المدة</th><th>آيات</th><th>أخطاء</th><th>إعادات</th><th>الإتقان</th><th></th></tr></thead><tbody>
         ${d.recitations.map((r) => `<tr><td class="small">${fmtDate(r.started_at)}</td><td>${esc(REC_KIND_AR[r.kind])}</td><td>${esc(r.label)}${r.tests?.length ? ` <span class="pill gray">${r.tests.filter((t) => t.passed).length}/${r.tests.length}</span>` : ''}</td>
           <td>${fmtDuration(r.duration_s)}</td><td>${r.ayahs_read}</td><td>${r.errors}</td><td>${r.repeats}${Object.keys(r.repeat_map || {}).length ? ` <span class="muted small" title="${Object.entries(r.repeat_map).map(([a, n]) => `${M.ref(Number(a))}: ${n}`).join('، ')}">ⓘ</span>` : ''}</td>
-          <td>${r.score ?? '—'}%</td><td>${r.has_transcript ? `<button class="btn ghost small" data-tr="${r.id}">${ic('headphones', 16)} ما سمعه</button> ` : ''}${r.audio_id ? `<audio controls preload="none" src="/api/tasmee/audio/${r.audio_id}" style="height:32px;max-width:180px"></audio>` : ''}${r.needs_review ? '<span class="pill warn">للمراجعة</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">لا حصص بعد.</td></tr>'}</tbody></table></div></div>
+          <td>${r.score ?? '—'}%</td><td><button class="btn ghost small no-print" data-tj="${r.id}" data-from="${r.from_ayah}" data-to="${r.to_ayah}" title="تسجيل خطأ تجويد في هذا المقطع">+ تجويد</button> ${r.has_transcript ? `<button class="btn ghost small" data-tr="${r.id}">${ic('headphones', 16)} ما سمعه</button> ` : ''}${r.audio_id ? `<audio controls preload="none" src="/api/tasmee/audio/${r.audio_id}" style="height:32px;max-width:180px"></audio>` : ''}${r.needs_review ? '<span class="pill warn">للمراجعة</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">لا حصص بعد.</td></tr>'}</tbody></table></div></div>
       <div class="card"><h3>كل الأخطاء المسجّلة</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>التاريخ</th><th>الموضع</th><th>الصواب</th><th>سُمع</th><th>النوع</th><th></th></tr></thead><tbody>
         ${d.mistakes.filter((m) => m.kind !== 'uncertain').slice(0, 150).map((m) => `<tr style="${m.dismissed ? 'opacity:.45;text-decoration:line-through' : ''}"><td class="small">${fmtDate(m.created_at)}</td><td>${esc(M.ref(m.ayah))}</td><td class="q">${esc(m.expected || '')}</td><td class="small">${esc(m.heard || '—')}</td><td>${esc(KIND_AR[m.kind])}</td>
           <td class="no-print">${m.dismissed ? '' : `<button class="btn ghost small" data-mk="dismiss" data-id="${m.id}" title="النظام أخطأ: الطالب قرأ صحيحًا">إلغاء</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">—</td></tr>'}</tbody></table></div></div>
@@ -318,6 +318,34 @@ const Supervisor = (() => {
     $('#rep').onclick = () => (st.reportStudent = id);
     bindAppt(() => studentPage(id));
     // «ما سمعه النظام»: النص المنتظر، وما التقطه محرّك الصوت سطرًا سطرًا، وحكم المسمّع — مع زرّ نسخ لإرساله للتحسين
+    $$('[data-tj]').forEach((b) => (b.onclick = () => {
+      const from = Number(b.dataset.from);
+      const to = Math.min(Number(b.dataset.to), from + 80);
+      const ayahOpts = [];
+      for (let a = from; a <= to; a++) ayahOpts.push(`<option value="${a}">${esc(M.ref(a))}</option>`);
+      dialog({
+        title: 'خطأ تجويد في هذا المقطع',
+        body: `<label>الآية</label><select name="ayah">${ayahOpts.join('')}</select>
+          <label>اضغط على الكلمة</label><div id="tj-words" class="chips q" style="font-size:1.2rem;line-height:2"></div>
+          <label>باب التجويد</label><select name="rule">${TAJWEED.map((r) => `<option value="${r.key}">${esc(r.name)}</option>`).join('')}</select>
+          <label>ملاحظة للطالب (اختياري)</label><input name="note" placeholder="مثال: لم يمدّ المنفصل">
+          <p class="small muted">يظهر للطالب مع رابط درس الشيخ البارودي في هذا الباب.</p>`,
+        onOk: async (f) => {
+          const w = $('#tj-words input:checked');
+          if (!w) throw new Error('اضغط على الكلمة');
+          const ayah = Number(f.ayah.value);
+          await api('POST', `/api/tasmee/recitations/${b.dataset.tj}/mistakes`, { ayah, word: Number(w.value), kind: 'tajweed', rule: f.rule.value, note: f.note.value, expected: M.ayahs[ayah - 1].words[Number(w.value)] });
+          toast('سُجّل خطأ التجويد');
+          studentPage(id);
+        },
+      });
+      const fill = () => {
+        const a = M.ayahs[Number($('#dlg [name=ayah]').value) - 1];
+        $('#tj-words').innerHTML = a.words.map((x, i) => `<label><input type="radio" name="tjw" value="${i}">${esc(x)}</label>`).join('');
+      };
+      $('#dlg [name=ayah]').onchange = fill;
+      fill();
+    }));
     $$('[data-tr]').forEach((b) => (b.onclick = async () => {
       const { recitation: r, mistakes } = await api('GET', `/api/tasmee/recitations/${b.dataset.tr}/transcript`);
       const expected = [];
@@ -351,16 +379,18 @@ const Supervisor = (() => {
         title: 'إضافة خطأ لاحظه المشرف',
         body: `<label>السورة</label><select name="sura">${M.suras.map((x) => `<option value="${x.n}">${x.n}. ${esc(x.name)}</option>`).join('')}</select>
           <div class="grid2"><div><label>الآية</label><input name="aya" type="number" min="1" value="1"></div><div><label>رقم الكلمة في الآية (1 = الأولى)</label><input name="word" type="number" min="1" value="1"></div></div>
-          <label>النوع</label><select name="kind">${Object.entries(KIND_AR).filter(([k]) => k !== 'uncertain').map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>`,
+          <label>النوع</label><select name="kind">${Object.entries(KIND_AR).filter(([k]) => k !== 'uncertain').map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+          <div id="rulebox" hidden><label>باب التجويد</label><select name="rule">${TAJWEED.map((r) => `<option value="${r.key}">${esc(r.name)}</option>`).join('')}</select></div>`,
         onOk: async (f) => {
           const sura = M.suras[Number(f.sura.value) - 1];
           const aya = Math.min(Math.max(Number(f.aya.value) || 1, 1), sura.count);
           const ayah = sura.start + aya - 1;
           const word = Math.min(Math.max((Number(f.word.value) || 1) - 1, 0), M.ayahs[ayah - 1].words.length - 1);
-          await api('PUT', `/api/tasmee/students/${id}/weak`, { ayah, word, kind: f.kind.value, expected: M.ayahs[ayah - 1].words[word] });
+          await api('PUT', `/api/tasmee/students/${id}/weak`, { ayah, word, kind: f.kind.value, rule: f.rule.value, expected: M.ayahs[ayah - 1].words[word] });
           studentPage(id);
         },
       });
+    $('#dlg [name=kind]')?.addEventListener('change', (e) => ($('#rulebox').hidden = e.target.value !== 'tajweed'));
   }
 
   // ---------- المواعيد ----------

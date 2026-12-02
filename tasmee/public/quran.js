@@ -185,6 +185,10 @@
           norm: eqForm(imla.replace(/ /g, '')),
           alt: a.alt?.[i] ? eqForm(a.alt[i].replace(/ /g, '')) : null,
           fromHafs: !!a.imla && !a.alt?.[i],
+          // قالون: صلة هاء الضمير (بهِۦ، لهُۥ) — «بهي»/«لهو» صحيحة
+          silah: /[\u06E5\u06E6][\u064B-\u0652\u06D6-\u06ED]*$/.test(t),
+          // آخرها كسرة: قد تُثبت ياء زائدة وصلًا (الداعِ ← الداعي) — للتأكّد
+          kasraEnd: /\u0650[\u06D6-\u06ED]*$/.test(t),
           short: imla.replace(/ /g, '').length <= 3,
           suraStart: i === 0 && a.aya === 1,
         });
@@ -206,6 +210,8 @@
       if (t === w.norm) return 'ok';
       if (alts && alts.has(w.norm)) return 'ok';
       if (w.alt && t === w.alt) return 'riwaya';
+      if (w.silah && (t === `${w.norm}و` || t === `${w.norm}ي`)) return 'ok';
+      if (w.kasraEnd && t === `${w.norm}ي`) return 'unsure';
       // الرسم الإملائي مقرّب (لا مقابل في حفص): نتسامح في الألف
       if (!w.fromHafs && dropAlef(t) === dropAlef(w.norm)) return 'ok';
       // فرق حرف واحد بين حرفين متقاربين في المخرج (ذ/ز، ث/س، ظ/ض…): قد يكون سماع المحرّك أو مخرج الطالب — للمراجعة.

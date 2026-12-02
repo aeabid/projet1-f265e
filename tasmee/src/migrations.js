@@ -212,4 +212,10 @@ CREATE TABLE IF NOT EXISTS quran_audio (
     // «ما سمعه النظام»: النص الخام من محرّك الصوت مع كل مقطع (لمراجعة المشرف ولتحسين المسمّع)
     sql: `ALTER TABLE quran_recitations ADD COLUMN IF NOT EXISTS transcript JSONB;`,
   },
+  {
+    name: '003_tajweed_rule.sql',
+    // باب التجويد لكل خطأ تجويد (من أبواب سلسلة الشيخ البارودي: madd، hamz، ghunna…)
+    sql: `ALTER TABLE quran_mistakes ADD COLUMN IF NOT EXISTS rule TEXT;
+ALTER TABLE quran_weak_spots ADD COLUMN IF NOT EXISTS rule TEXT;`,
+  },
 ];

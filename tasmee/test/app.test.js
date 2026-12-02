@@ -295,3 +295,24 @@ test('rooms open by themselves at the scheduled time and close after it; past un
   const prof = (await admin('GET', `/api/tasmee/students/${sid}`)).body;
   assert.strictEqual(prof.appointments.find((a) => a.id === missed).status, 'absent');
 });
+
+test('tajweed: the supervisor labels a tajweed mistake (with its chapter); it is kept in memory but not auto-retested by the speech engine', async () => {
+  const admin = await adminLogin('admin', 'admin-pass-123');
+  const sid = (await admin('GET', '/api/tasmee/students')).body.students.find((s) => s.username === 'auto1').id;
+  const st = await studentLogin('auto1', '1234');
+  await admin('POST', '/api/tasmee/appointments', { student_id: sid, starts_at: new Date().toISOString(), duration_min: 30 });
+  assert.strictEqual((await st('POST', '/api/tasmee/me/enter')).status, 200);
+  const rec = (await st('POST', '/api/tasmee/me/recitations', { kind: 'main', from_ayah: 1, to_ayah: 7, words_total: 25, ayahs_read: 7 })).body.id;
+  assert.strictEqual((await admin('POST', `/api/tasmee/recitations/${rec}/mistakes`, { ayah: 99, word: 0, kind: 'tajweed', rule: 'madd' })).status, 400);
+  assert.strictEqual((await admin('POST', `/api/tasmee/recitations/${rec}/mistakes`, { ayah: 2, word: 0, kind: 'tajweed' })).status, 400);
+  assert.strictEqual((await admin('POST', `/api/tasmee/recitations/${rec}/mistakes`, { ayah: 2, word: 0, kind: 'tajweed', rule: 'madd', expected: 'اَ۬لرَّحْمَٰنِ', note: 'لم يمدّ' })).status, 201);
+  const weak = (await st('GET', '/api/tasmee/me/mistakes')).body.weak;
+  const spot = weak.find((w) => w.ayah === 2 && w.word === 0);
+  assert.strictEqual(spot.kind, 'tajweed');
+  assert.strictEqual(spot.rule, 'madd');
+  // الاختبار القبلي الآلي لا يتضمّن أخطاء التجويد (المحرّك لا يسمع التجويد)
+  assert.ok(!(await st('POST', '/api/tasmee/me/enter')).body.weak.some((w) => w.kind === 'tajweed'));
+  const prof = (await admin('GET', `/api/tasmee/students/${sid}`)).body;
+  assert.strictEqual(prof.recitations.find((r) => r.id === rec).errors, 1);
+  assert.strictEqual(prof.mistakes.find((m) => m.rule === 'madd').heard, '(المشرف) لم يمدّ');
+});

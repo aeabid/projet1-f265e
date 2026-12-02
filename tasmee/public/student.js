@@ -202,6 +202,7 @@ async function mistakesView() {
     const ctx = a.words.map((x, i) => (i === w.word ? `<b style="color:${w.status === 'active' ? 'var(--danger)' : 'var(--primary-ink)'}">${esc(x)}</b>` : esc(x))).join(' ');
     return `<div class="it" style="display:block"><div class="row between"><b>${esc(M.ref(w.ayah))}</b>
       <span class="pill ${w.status === 'active' ? 'red' : ''}">${w.status === 'active' ? `${esc(KIND_AR[w.kind])} · ${w.count}×` : '✓ أتقنته'}</span></div>
+      ${w.rule ? `<div class="notice" style="margin-top:.4rem;padding:.55rem .8rem">${ic('book', 18)}<div style="flex:1"><b>${esc(tajweedRule(w.rule)?.name || '')}</b><div class="small">راجع الحكم ثم أعد قراءة الآية بتمهّل</div></div><a class="btn ghost small" href="${lessonUrl(w.rule)}" target="_blank" rel="noopener">شاهد الدرس</a></div>` : ''}
       <div class="q" style="margin-top:.3rem">${ctx}</div>
       <div class="muted small">نجح في إعادة الاختبار ${w.retest_pass} · لم ينجح ${w.retest_fail}</div></div>`;
   };

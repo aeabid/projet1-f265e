@@ -14,7 +14,7 @@ let pool;
 if (process.env.DATABASE_URL) {
   const pg = (await import('pg')).default;
   pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-} else pool = await localPool(path.join(root, '.data'));
+} else pool = await localPool(process.env.DATA_DIR || path.join(root, '.data'));
 const env = { ADMIN_PASSWORD: 'admin12345', ...process.env };
 
 http
