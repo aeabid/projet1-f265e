@@ -1,0 +1,31 @@
+# 📖 المسمّع الذكي — Cloudflare Workers (+ الملفات الثابتة) و Neon
+# المرحلة الحالية: نسخة تجريبية فقط (TRIAL = "1").
+name = "musammi-trial"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[vars]
+TRIAL = "1"
+TRIAL_MAX_STUDENTS = "15"
+CENTER_NAME = "مركز الصالحين"
+TIMEZONE = "Africa/Tunis"
+
+# الأسرار (لا تُكتب هنا): npx wrangler secret put DATABASE_URL  ·  npx wrangler secret put ADMIN_PASSWORD
+
+# 🎙️ اختياري: تسجيلات الصوت في R2 (أنشئ المخزن أولًا: npx wrangler r2 bucket create musammi-trial-audio)
+# [[r2_buckets]]
+# binding = "AUDIO"
+# bucket_name = "musammi-trial-audio"
+
+# النسخة النهائية — لا تُنشر قبل انتهاء التجربة واعتماد النتائج:  npx wrangler deploy --env production
+[env.production]
+name = "musammi"
+[env.production.vars]
+TRIAL = "0"
+CENTER_NAME = "مركز الصالحين"
+TIMEZONE = "Africa/Tunis"

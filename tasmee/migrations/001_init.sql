@@ -1,5 +1,41 @@
--- 📖 المسمّع الذكي (مركز الصالحين): غرفة التسميع بالذكاء الاصطناعي، رواية قالون عن نافع
--- الآيات تُعرَّف برقمها في المصحف كاملًا (من 1 إلى 6214 في العدّ المدني الأخير)
+-- 📖 المسمّع الذكي — قاعدة البيانات (Neon / PostgreSQL)
+-- تُطبَّق بـ: npm run db:migrate (انظر README)
+
+-- المشرفون: admin (يدير المشرفين والإعدادات) أو supervisor
+CREATE TABLE IF NOT EXISTS supervisors (
+  id SERIAL PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'supervisor',
+  active BOOLEAN NOT NULL DEFAULT true,
+  last_seen TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- جلسات الدخول (للمشرفين والطلبة): يُحفظ بصمة الرمز (SHA-256) لا الرمز نفسه
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token_hash TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  account_id INTEGER NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS auth_sessions_account ON auth_sessions (kind, account_id);
+
+-- محاولات الدخول الفاشلة (حماية من التخمين)
+CREATE TABLE IF NOT EXISTS login_failures (
+  key TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS login_failures_key ON login_failures (key, at);
+
+-- إعدادات عامة (JSON)
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL
+);
+
+-- الآيات تُعرَّف برقمها في المصحف كاملًا (من 1 إلى 6214، العدّ المدني الأخير — رواية قالون)
 
 -- الطلبة: يسجّلهم المشرف مسبقًا، ولهم حساب خاص بالغرفة (منفصل عن حسابات فيد)
 CREATE TABLE IF NOT EXISTS quran_students (
@@ -26,14 +62,6 @@ CREATE TABLE IF NOT EXISTS quran_students (
   last_seen TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-ALTER TABLE quran_students ENABLE ROW LEVEL SECURITY;
-
-CREATE TABLE IF NOT EXISTS quran_auth (
-  token TEXT PRIMARY KEY,
-  student_id INTEGER NOT NULL REFERENCES quran_students(id) ON DELETE CASCADE,
-  expires_at TIMESTAMPTZ NOT NULL
-);
-ALTER TABLE quran_auth ENABLE ROW LEVEL SECURITY;
 
 -- المواعيد: لا يدخل الطالب الغرفة إلا إذا فتحها المشرف لموعده
 -- status: scheduled (مبرمج)، open (الغرفة مفتوحة)، done (انتهت)، absent (غياب)، cancelled (ألغاه الطالب أو المشرف)
@@ -50,7 +78,7 @@ CREATE TABLE IF NOT EXISTS quran_appointments (
   cancelled_late BOOLEAN NOT NULL DEFAULT false,
   opened_at TIMESTAMPTZ,
   closed_at TIMESTAMPTZ,
-  opened_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  opened_by INTEGER REFERENCES supervisors(id) ON DELETE SET NULL,
   -- دخول الطالب وخروجه
   entered_at TIMESTAMPTZ,
   left_at TIMESTAMPTZ,
@@ -59,7 +87,6 @@ CREATE TABLE IF NOT EXISTS quran_appointments (
   supervisor_note TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-ALTER TABLE quran_appointments ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS quran_appointments_student ON quran_appointments (student_id, starts_at DESC);
 CREATE INDEX IF NOT EXISTS quran_appointments_day ON quran_appointments (starts_at);
 
@@ -88,10 +115,9 @@ CREATE TABLE IF NOT EXISTS quran_recitations (
   tests JSONB NOT NULL DEFAULT '[]',
   -- ما لم يجزم به النظام ويحتاج مراجعة المشرف
   needs_review BOOLEAN NOT NULL DEFAULT false,
-  reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_by INTEGER REFERENCES supervisors(id) ON DELETE SET NULL,
   reviewed_at TIMESTAMPTZ
 );
-ALTER TABLE quran_recitations ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS quran_recitations_student ON quran_recitations (student_id, started_at DESC);
 
 -- كل خطأ في كل حصة
@@ -109,7 +135,6 @@ CREATE TABLE IF NOT EXISTS quran_mistakes (
   dismissed BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-ALTER TABLE quran_mistakes ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS quran_mistakes_student ON quran_mistakes (student_id, created_at DESC);
 
 -- 🧠 الذاكرة الذكية: موضع كل خطأ عند الطالب، عدد تكراره، وحالته (ما زال / أتقنه)
@@ -130,7 +155,6 @@ CREATE TABLE IF NOT EXISTS quran_weak_spots (
   mastered_at TIMESTAMPTZ,
   PRIMARY KEY (student_id, ayah, word)
 );
-ALTER TABLE quran_weak_spots ENABLE ROW LEVEL SECURITY;
 
 -- متابعة الورد اليومي
 CREATE TABLE IF NOT EXISTS quran_wird_log (
@@ -141,7 +165,6 @@ CREATE TABLE IF NOT EXISTS quran_wird_log (
   done_at TIMESTAMPTZ,
   PRIMARY KEY (student_id, day)
 );
-ALTER TABLE quran_wird_log ENABLE ROW LEVEL SECURITY;
 
 -- 🏅 الأوسمة: نجم الأسبوع، الأول في الشهر…
 CREATE TABLE IF NOT EXISTS quran_badges (
@@ -150,11 +173,10 @@ CREATE TABLE IF NOT EXISTS quran_badges (
   kind TEXT NOT NULL,
   period TEXT NOT NULL,
   note TEXT,
-  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES supervisors(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (kind, period, student_id)
 );
-ALTER TABLE quran_badges ENABLE ROW LEVEL SECURITY;
 
 -- 🔔 تنبيهات المشرف (تقرير كل حصة، خطأ متكرّر، إلغاء…)
 CREATE TABLE IF NOT EXISTS quran_notices (
@@ -166,16 +188,15 @@ CREATE TABLE IF NOT EXISTS quran_notices (
   seen BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-ALTER TABLE quran_notices ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS quran_notices_recent ON quran_notices (created_at DESC);
 
 -- 🎙️ تسجيلات الصوت (اختيارية، يفعّلها المشرف): تُحذف آليًا بعد المدة المحدّدة في الإعدادات
+-- الملف نفسه في Cloudflare R2 (المفتاح r2_key)، لا في قاعدة البيانات
 CREATE TABLE IF NOT EXISTS quran_audio (
   id SERIAL PRIMARY KEY,
   recitation_id INTEGER NOT NULL REFERENCES quran_recitations(id) ON DELETE CASCADE,
   mime TEXT NOT NULL,
   size INTEGER NOT NULL,
-  data TEXT NOT NULL,
+  r2_key TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-ALTER TABLE quran_audio ENABLE ROW LEVEL SECURITY;

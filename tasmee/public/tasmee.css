@@ -219,3 +219,7 @@ dialog form { padding: 1.2rem; }
   .card { break-inside: avoid; border-color: #ccc; }
   .wrap { max-width: none; padding: 0; }
 }
+
+/* شريط النسخة التجريبية */
+#trial-bar { background: var(--warn-soft); color: #8a5a00; text-align: center; font-size: .82rem; font-weight: 600; padding: .3rem 1rem; }
+.login .seg { margin: 1rem 0; }

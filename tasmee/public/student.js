@@ -6,32 +6,37 @@ async function boot() {
   try {
     who = await api('GET', '/api/tasmee/whoami');
   } catch {}
+  $('#trial-bar').hidden = !who.trial;
   if (who.role === 'supervisor') return Supervisor.start(who);
   if (who.role === 'student') return studentStart();
   loginView();
 }
 
-function loginView() {
+// الدخول: طالب أو مشرف
+function loginView(as = 'student') {
+  const sup = as === 'sup';
   $('#app').innerHTML = `
     <div class="login">
       ${logoMark}
       <h1>المسمّع الذكي</h1>
       <p class="muted">غرفة التسميع — رواية قالون عن نافع</p>
+      <div class="seg"><button type="button" data-as="student" class="${sup ? '' : 'on'}">طالب</button><button type="button" data-as="sup" class="${sup ? 'on' : ''}">مشرف</button></div>
       <form class="card" id="lf">
         <label>اسم المستخدم</label><input name="username" autocomplete="username" required dir="ltr">
         <label>كلمة السر</label><input name="password" type="password" autocomplete="current-password" required dir="ltr">
         <p class="err" id="lerr" hidden></p>
         <button class="btn accent block" style="margin-top:1rem">دخول</button>
       </form>
-      <p class="muted small">الحساب يُنشئه المشرف. لا يمكن الدخول إلى الغرفة إلا في موعدك وبعد أن يفتحها المشرف.</p>
-      <p class="small"><a href="/#/login">دخول المشرفين (حساب فيد)</a></p>
+      <p class="muted small">${sup ? 'حسابات المشرفين يُنشئها المشرف العام.' : 'الحساب يُنشئه المشرف. لا يمكن الدخول إلى الغرفة إلا في موعدك وبعد أن يفتحها المشرف.'}</p>
     </div>`;
+  $$('[data-as]').forEach((b) => (b.onclick = () => loginView(b.dataset.as)));
   $('#lf').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
     try {
-      await api('POST', '/api/tasmee/login', { username: f.username.value, password: f.password.value });
-      studentStart();
+      await api('POST', sup ? '/api/sup/login' : '/api/tasmee/login', { username: f.username.value, password: f.password.value });
+      location.hash = '';
+      boot();
     } catch (err) {
       $('#lerr').textContent = err.message;
       $('#lerr').hidden = false;

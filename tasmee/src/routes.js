@@ -4,11 +4,10 @@
 // - الطالب لا يدخل إلا بحسابه وفي موعد فتحه المشرف؛ يُسجَّل دخوله وخروجه ومدة بقائه.
 // - الاستماع والمقارنة بالنص المعتمد يجريان في متصفّح الطالب، والخادم يحفظ النتائج ويبني عليها:
 //   الذاكرة الذكية للأخطاء (تُعاد قبل كل حصة حتى يتقنها)، التقارير، الترتيب والأوسمة.
-import crypto from 'node:crypto';
 import { SURA_AYAHS, SURA_NAMES } from './quran-meta.js';
+import { hashPassword, verifyPassword } from './security.js';
+import { newSession, sessionAccount, dropSession, guardLogin, COOKIES } from './app.js';
 
-const COOKIE = 'qsid';
-const TTL_S = 60 * 24 * 60 * 60;
 export const TOTAL_AYAHS = SURA_AYAHS.reduce((a, b) => a + b, 0);
 // رقم أول آية في كل سورة (1 = الفاتحة 1)
 const SURA_START = SURA_AYAHS.reduce((acc, n, i) => (acc.push(i ? acc[i - 1] + SURA_AYAHS[i - 1] : 1), acc), []);
@@ -43,22 +42,6 @@ const REPEAT_ALERT = 3;
 // نجاحان متتاليان في إعادة الاختبار = أتقن الموضع
 const MASTER_STREAK = 2;
 
-const hashPassword = (pw) => {
-  const salt = crypto.randomBytes(16).toString('hex');
-  return `${salt}:${crypto.scryptSync(pw, salt, 64).toString('hex')}`;
-};
-const verifyPassword = (pw, stored) => {
-  const [salt, hash] = String(stored).split(':');
-  if (!salt || !hash) return false;
-  const c = crypto.scryptSync(String(pw), salt, 64);
-  const e = Buffer.from(hash, 'hex');
-  return e.length === c.length && crypto.timingSafeEqual(c, e);
-};
-const parseCookies = (h = '') =>
-  Object.fromEntries(
-    h.split(';').map((p) => p.trim()).filter((p) => p.includes('=')).map((p) => [p.slice(0, p.indexOf('=')), decodeURIComponent(p.slice(p.indexOf('=') + 1))])
-  );
-
 // الأسبوع ISO (مثال 2026-W49) ليوم ما
 export function isoWeek(d = new Date()) {
   const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -85,15 +68,10 @@ function monthRange(month) {
   return [new Date(Date.UTC(y, m - 1, 1)).toISOString(), new Date(Date.UTC(y, m, 1)).toISOString()];
 }
 
-export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf }) {
+export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, audio, waitUntil }) {
+  // اليوم حسب توقيت المركز (تونس)
+  const localDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(d);
   const bad = (m) => new HttpError(400, m);
-  const json = (status, data, cookie) => {
-    const res = new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
-    if (cookie) res.headers.append('Set-Cookie', cookie);
-    return res;
-  };
-  const cookieFor = (request, token, maxAge) =>
-    `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${new URL(request.url).protocol === 'https:' ? '; Secure' : ''}`;
   const int = (v, name, min, max) => {
     const n = Number(v);
     if (!Number.isInteger(n) || n < min || n > max) throw bad(`${name} غير صالح`);
@@ -105,35 +83,22 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     audio_days: 30,
     supervisor_phone: '',
     supervisor_email: '',
-    center_name: 'مركز الصالحين',
+    center_name: cfg.centerName,
     tests_weak: 5,
     tests_similar: 2,
     tests_random: 2,
     ...((await one(`SELECT value FROM settings WHERE key = 'tasmee'`))?.value || {}),
   });
 
-  // المشرف: الإدارة بصلاحية «المسمّع الذكي»
-  const supervisor = (user) => {
-    if (!user || user.role !== 'admin') throw new HttpError(403, 'للمشرفين فقط');
-    if (!permsOf(user).quran) throw new HttpError(403, 'ليس لديك صلاحية: المسمّع الذكي');
-  };
-  const writable = (user) => {
-    if (user.impersonated_by) throw new HttpError(403, 'وضع التجربة للاطّلاع فقط');
-    if (!user.super_admin && permsOf(user).read_only) throw new HttpError(403, 'هذا الحساب للاطّلاع فقط');
-  };
-
   // الطالب صاحب الجلسة (كوكي منفصل عن حسابات فيد)
   async function studentOf(request) {
-    const token = parseCookies(request.headers.get('cookie') || '')[COOKIE];
-    if (!token) throw new HttpError(401, 'يجب تسجيل الدخول');
-    const s = await one(
-      `SELECT s.* FROM quran_auth a JOIN quran_students s ON s.id = a.student_id WHERE a.token = $1 AND a.expires_at > now()`,
-      [token]
-    );
+    const id = await sessionAccount(pool, request, 'student');
+    if (!id) throw new HttpError(401, 'يجب تسجيل الدخول');
+    const s = await one('SELECT * FROM quran_students WHERE id = $1', [id]);
     if (!s) throw new HttpError(401, 'يجب تسجيل الدخول');
     if (!s.active) throw new HttpError(403, 'حسابك موقوف. اتّصل بإدارة المركز.');
     if (!s.last_seen || Date.now() - new Date(s.last_seen).getTime() > 300000) {
-      pool.query('UPDATE quran_students SET last_seen = now() WHERE id = $1', [s.id]).catch(() => {});
+      await pool.query('UPDATE quran_students SET last_seen = now() WHERE id = $1', [s.id]);
     }
     return s;
   }
@@ -184,31 +149,35 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
   }
 
   // ---------- الطالب: الدخول ----------
-  route('POST', '/api/tasmee/login', null, async ({ body, request }) => {
-    const username = String(body.username ?? '').replace(/[‎‏‪-‮﻿ ]/g, '').trim();
+  route('POST', '/api/tasmee/login', null, async ({ body, request, setCookie }) => {
+    const username = String(body.username ?? '').replace(/[\u200e\u200f\u202a-\u202e\ufeff\u00a0]/g, '').trim();
+    const fail = await guardLogin(pool, request, username);
     const s = username ? await one('SELECT id, password_hash, active FROM quran_students WHERE lower(username) = lower($1)', [username]) : null;
-    if (!s || !verifyPassword(String(body.password ?? '').trim(), s.password_hash)) throw new HttpError(401, 'اسم المستخدم أو كلمة السر غير صحيحة');
+    if (!s || !(await verifyPassword(String(body.password ?? '').trim(), s.password_hash))) {
+      await fail();
+      throw new HttpError(401, 'اسم المستخدم أو كلمة السر غير صحيحة');
+    }
     if (!s.active) throw new HttpError(403, 'حسابك موقوف. اتّصل بإدارة المركز.');
-    const token = crypto.randomBytes(32).toString('hex');
-    await pool.query('DELETE FROM quran_auth WHERE expires_at <= now()');
-    await pool.query(`INSERT INTO quran_auth (token, student_id, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))`, [token, s.id, TTL_S]);
+    const { token, maxAge } = await newSession(pool, 'student', s.id);
+    setCookie(COOKIES.student, token, maxAge);
     await pool.query('UPDATE quran_students SET last_seen = now() WHERE id = $1', [s.id]);
-    return json(200, { ok: true }, cookieFor(request, token, TTL_S));
+    return { ok: true };
   });
-  route('POST', '/api/tasmee/logout', null, async ({ request }) => {
-    const token = parseCookies(request.headers.get('cookie') || '')[COOKIE];
-    if (token) await pool.query('DELETE FROM quran_auth WHERE token = $1', [token]);
-    return json(200, { ok: true }, cookieFor(request, '', 0));
+  route('POST', '/api/tasmee/logout', null, async ({ request, setCookie }) => {
+    await dropSession(pool, request, 'student');
+    setCookie(COOKIES.student, '', 0);
+    return { ok: true };
   });
 
-  // من أنا؟ طالب، أو مشرف (حساب فيد بصلاحية المسمّع)، أو لا أحد
-  route('GET', '/api/tasmee/whoami', null, async ({ user, request }) => {
-    if (user?.role === 'admin' && permsOf(user).quran) return { role: 'supervisor', name: user.full_name };
+  // من أنا؟ مشرف، أو طالب، أو لا أحد — ومعها: هل هذه نسخة تجريبية
+  route('GET', '/api/tasmee/whoami', null, async ({ sup, request }) => {
+    const base = { trial: cfg.trial, center: cfg.centerName };
+    if (sup) return { ...base, role: 'supervisor', admin: sup.role === 'admin', name: sup.full_name };
     try {
       const s = await studentOf(request);
-      return { role: 'student', name: s.full_name };
+      return { ...base, role: 'student', name: s.full_name };
     } catch {
-      return { role: null };
+      return { ...base, role: null };
     }
   });
 
@@ -227,7 +196,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
        WHERE student_id = $1 AND status = 'scheduled' AND starts_at > now() ORDER BY starts_at LIMIT 5`,
       [s.id]
     );
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const wird = await one('SELECT done, done_at FROM quran_wird_log WHERE student_id = $1 AND day = $2', [s.id, today]);
     const streak = await all(`SELECT day::text, done FROM quran_wird_log WHERE student_id = $1 AND day > $2::date - 14 ORDER BY day`, [s.id, today]);
     const last = await one(
@@ -252,23 +221,23 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
       last,
       badges,
       tests: { weak: settings.tests_weak, similar: settings.tests_similar, random: settings.tests_random },
-      save_audio: !!settings.save_audio,
+      save_audio: !!settings.save_audio && !!audio,
     };
   });
 
   route('POST', '/api/tasmee/me/password', null, async ({ request, body }) => {
     const s = await studentOf(request);
-    if (!verifyPassword(String(body.current ?? '').trim(), s.password_hash)) throw bad('كلمة السر الحالية غير صحيحة');
+    if (!await verifyPassword(String(body.current ?? '').trim(), s.password_hash)) throw bad('كلمة السر الحالية غير صحيحة');
     const next = String(body.next ?? '').trim();
     if (next.length < 4) throw bad('كلمة السر 4 أحرف على الأقل');
-    await pool.query('UPDATE quran_students SET password_hash = $1 WHERE id = $2', [hashPassword(next), s.id]);
+    await pool.query('UPDATE quran_students SET password_hash = $1 WHERE id = $2', [await hashPassword(next, cfg.iterations), s.id]);
     return { ok: true };
   });
 
   // الورد اليومي: أنجزته اليوم / لم أنجزه
   route('PUT', '/api/tasmee/me/wird', null, async ({ request, body }) => {
     const s = await studentOf(request);
-    const day = new Date().toISOString().slice(0, 10);
+    const day = localDay();
     await pool.query(
       `INSERT INTO quran_wird_log (student_id, day, wird, done, done_at) VALUES ($1, $2, $3, $4, CASE WHEN $4 THEN now() END)
        ON CONFLICT (student_id, day) DO UPDATE SET done = $4, done_at = CASE WHEN $4 THEN now() END, wird = $3`,
@@ -404,10 +373,14 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
         );
       }
     }
-    if (body.audio && (await getSetting()).save_audio) {
+    // 🎙️ التسجيل في Cloudflare R2 (إن فعّله المشرف وكان المخزن مربوطًا)
+    if (body.audio && audio && (await getSetting()).save_audio) {
       const m = /^data:(audio\/[\w.+-]+(?:;codecs=[\w.]+)?);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.audio));
       if (m && m[2].length < 4_500_000) {
-        await pool.query('INSERT INTO quran_audio (recitation_id, mime, size, data) VALUES ($1, $2, $3, $4)', [rec.id, m[1], Math.round(m[2].length * 0.75), m[2]]);
+        const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+        const key = `rec/${s.id}/${rec.id}-${Date.now()}`;
+        await audio.put(key, bytes, { httpMetadata: { contentType: m[1] } });
+        await pool.query('INSERT INTO quran_audio (recitation_id, mime, size, r2_key) VALUES ($1, $2, $3, $4)', [rec.id, m[1], bytes.length, key]);
       }
     }
     // 🔔 تقرير فوري للمشرف
@@ -476,8 +449,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     };
   }
 
-  route('GET', '/api/tasmee/students', ['admin'], async ({ user }) => {
-    supervisor(user);
+  route('GET', '/api/tasmee/students', 'sup', async ({ user }) => {
     const rows = await all(
       `SELECT ${STUDENT_COLS},
          (SELECT COUNT(*)::int FROM quran_recitations r WHERE r.student_id = s.id) AS recitations,
@@ -490,25 +462,24 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     return { students: rows.map((r) => ({ ...r, memorized_ayahs: memorizedAyahs(r.memorized) })), total_ayahs: TOTAL_AYAHS };
   });
 
-  route('POST', '/api/tasmee/students', ['admin'], async ({ user, body }) => {
-    supervisor(user);
-    writable(user);
+  route('POST', '/api/tasmee/students', 'sup', async ({ user, body }) => {
     const x = await readStudent(body);
     const pw = String(body.password ?? '').trim();
     if (pw.length < 4) throw bad('كلمة السر 4 أحرف على الأقل');
+    // النسخة التجريبية: عدد محدود من الطلبة
+    const n = (await one('SELECT COUNT(*)::int AS n FROM quran_students')).n;
+    if (n >= cfg.maxStudents) throw new HttpError(403, `النسخة التجريبية محدودة بـ ${cfg.maxStudents} طالبًا`);
     const row = await one(
       `INSERT INTO quran_students (full_name, username, password_hash, phone, guardian_phone, email, birth_year, level, memorized,
          daily_wird, weekly_goal, monthly_goal, homework, notes, active)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-      [x.full_name, x.username, hashPassword(pw), x.phone, x.guardian_phone, x.email, x.birth_year, x.level, x.memorized,
+      [x.full_name, x.username, await hashPassword(pw, cfg.iterations), x.phone, x.guardian_phone, x.email, x.birth_year, x.level, x.memorized,
         x.daily_wird, x.weekly_goal, x.monthly_goal, x.homework, x.notes, x.active]
     );
     return [201, { student: await one(`SELECT ${STUDENT_COLS} FROM quran_students s WHERE s.id = $1`, [row.id]) }];
   });
 
-  route('PUT', '/api/tasmee/students/:id', ['admin'], async ({ user, params, body }) => {
-    supervisor(user);
-    writable(user);
+  route('PUT', '/api/tasmee/students/:id', 'sup', async ({ user, params, body }) => {
     if (!(await one('SELECT 1 FROM quran_students WHERE id = $1', [params.id]))) throw new HttpError(404, 'الطالب غير موجود');
     const x = await readStudent(body, params.id);
     await pool.query(
@@ -520,23 +491,20 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     const pw = String(body.password ?? '').trim();
     if (pw) {
       if (pw.length < 4) throw bad('كلمة السر 4 أحرف على الأقل');
-      await pool.query('UPDATE quran_students SET password_hash = $2 WHERE id = $1', [params.id, hashPassword(pw)]);
-      await pool.query('DELETE FROM quran_auth WHERE student_id = $1', [params.id]);
+      await pool.query('UPDATE quran_students SET password_hash = $2 WHERE id = $1', [params.id, await hashPassword(pw, cfg.iterations)]);
+      await pool.query(`DELETE FROM auth_sessions WHERE kind = 'student' AND account_id = $1`, [params.id]);
     }
-    if (!x.active) await pool.query('DELETE FROM quran_auth WHERE student_id = $1', [params.id]);
+    if (!x.active) await pool.query(`DELETE FROM auth_sessions WHERE kind = 'student' AND account_id = $1`, [params.id]);
     return { student: await one(`SELECT ${STUDENT_COLS} FROM quran_students s WHERE s.id = $1`, [params.id]) };
   });
 
-  route('DELETE', '/api/tasmee/students/:id', ['admin'], async ({ user, params }) => {
-    supervisor(user);
-    writable(user);
+  route('DELETE', '/api/tasmee/students/:id', 'sup', async ({ user, params }) => {
     await pool.query('DELETE FROM quran_students WHERE id = $1', [params.id]);
     return { ok: true };
   });
 
   // ملف الطالب الكامل: الإحصائيات، الحصص، الأخطاء، الذاكرة، المواعيد، التطوّر
-  route('GET', '/api/tasmee/students/:id', ['admin'], async ({ user, params }) => {
-    supervisor(user);
+  route('GET', '/api/tasmee/students/:id', 'sup', async ({ user, params }) => {
     const s = await one(`SELECT ${STUDENT_COLS} FROM quran_students s WHERE s.id = $1`, [params.id]);
     if (!s) throw new HttpError(404, 'الطالب غير موجود');
     const recitations = await all(
@@ -585,9 +553,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
   });
 
   // المشرف يحكم في موضع لم يجزم به النظام، أو يلغي خطأ سجّله النظام خطأً
-  route('PATCH', '/api/tasmee/mistakes/:id', ['admin'], async ({ user, params, body }) => {
-    supervisor(user);
-    writable(user);
+  route('PATCH', '/api/tasmee/mistakes/:id', 'sup', async ({ user, params, body }) => {
     const m = await one('SELECT * FROM quran_mistakes WHERE id = $1', [params.id]);
     if (!m) throw new HttpError(404, 'غير موجود');
     if (body.action === 'dismiss') {
@@ -623,9 +589,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
   });
 
   // المشرف يضيف خطأ لاحظه بنفسه (أو يغيّر حالة موضع في الذاكرة)
-  route('PUT', '/api/tasmee/students/:id/weak', ['admin'], async ({ user, params, body }) => {
-    supervisor(user);
-    writable(user);
+  route('PUT', '/api/tasmee/students/:id/weak', 'sup', async ({ user, params, body }) => {
     const ayah = ayahId(body.ayah);
     const word = int(body.word ?? 0, 'رقم الكلمة', 0, 500);
     if (body.status === 'delete') {
@@ -657,8 +621,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     return d.toISOString();
   };
 
-  route('GET', '/api/tasmee/appointments', ['admin'], async ({ user, query }) => {
-    supervisor(user);
+  route('GET', '/api/tasmee/appointments', 'sup', async ({ user, query }) => {
     const from = query.get('from') ? when(query.get('from'), 'البداية') : new Date(Date.now() - 7 * 86400000).toISOString();
     const to = query.get('to') ? when(query.get('to'), 'النهاية') : new Date(Date.now() + 30 * 86400000).toISOString();
     return {
@@ -671,9 +634,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
   });
 
   // موعد واحد، أو موعد يتكرّر كل أسبوع (weeks)
-  route('POST', '/api/tasmee/appointments', ['admin'], async ({ user, body }) => {
-    supervisor(user);
-    writable(user);
+  route('POST', '/api/tasmee/appointments', 'sup', async ({ user, body }) => {
     const sid = int(body.student_id, 'الطالب', 1, 1e9);
     if (!(await one('SELECT 1 FROM quran_students WHERE id = $1', [sid]))) throw bad('الطالب غير موجود');
     const start = new Date(when(body.starts_at, 'الموعد'));
@@ -687,9 +648,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     return [201, { ids }];
   });
 
-  route('PUT', '/api/tasmee/appointments/:id', ['admin'], async ({ user, params, body }) => {
-    supervisor(user);
-    writable(user);
+  route('PUT', '/api/tasmee/appointments/:id', 'sup', async ({ user, params, body }) => {
     const a = await one('SELECT * FROM quran_appointments WHERE id = $1', [params.id]);
     if (!a) throw new HttpError(404, 'الموعد غير موجود');
     await pool.query('UPDATE quran_appointments SET starts_at = $2, duration_min = $3, supervisor_note = $4 WHERE id = $1', [
@@ -702,9 +661,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
   });
 
   // open: فتح الغرفة · close: غلقها (وتحديد الواجب للحصة القادمة) · absent: غياب · cancel: إلغاء بسبب · reopen: إرجاعه مبرمجًا
-  route('PATCH', '/api/tasmee/appointments/:id', ['admin'], async ({ user, params, body }) => {
-    supervisor(user);
-    writable(user);
+  route('PATCH', '/api/tasmee/appointments/:id', 'sup', async ({ user, params, body }) => {
     const a = await one('SELECT * FROM quran_appointments WHERE id = $1', [params.id]);
     if (!a) throw new HttpError(404, 'الموعد غير موجود');
     const action = body.action;
@@ -741,16 +698,13 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     return { ok: true };
   });
 
-  route('DELETE', '/api/tasmee/appointments/:id', ['admin'], async ({ user, params }) => {
-    supervisor(user);
-    writable(user);
+  route('DELETE', '/api/tasmee/appointments/:id', 'sup', async ({ user, params }) => {
     await pool.query('DELETE FROM quran_appointments WHERE id = $1', [params.id]);
     return { ok: true };
   });
 
   // ---------- لوحة المشرف ----------
-  route('GET', '/api/tasmee/overview', ['admin'], async ({ user, query }) => {
-    supervisor(user);
+  route('GET', '/api/tasmee/overview', 'sup', async ({ user, query }) => {
     const dayStart = query.get('day_start') ? when(query.get('day_start'), 'اليوم') : new Date(new Date().setUTCHours(0, 0, 0, 0)).toISOString();
     const dayEnd = new Date(new Date(dayStart).getTime() + 86400000).toISOString();
     const today = await all(
@@ -785,8 +739,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     return { today, totals, top: top.map((t) => ({ ...t, ref: refLabel(t.ayah) })), kinds, review };
   });
 
-  route('GET', '/api/tasmee/notices', ['admin'], async ({ user }) => {
-    supervisor(user);
+  route('GET', '/api/tasmee/notices', 'sup', async ({ user }) => {
     return {
       notices: await all(
         `SELECT n.id, n.student_id, s.full_name, n.kind, n.title, n.body, n.seen, n.created_at FROM quran_notices n
@@ -794,9 +747,8 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
       ),
     };
   });
-  route('POST', '/api/tasmee/notices/seen', ['admin'], async ({ user }) => {
-    supervisor(user);
-    if (!user.impersonated_by) await pool.query('UPDATE quran_notices SET seen = true WHERE NOT seen');
+  route('POST', '/api/tasmee/notices/seen', 'sup', async ({ user }) => {
+    await pool.query('UPDATE quran_notices SET seen = true WHERE NOT seen');
     return { ok: true };
   });
 
@@ -842,8 +794,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
       .map((r, i) => ({ ...r, rank: r.recitations ? i + 1 : null }));
   }
 
-  route('GET', '/api/tasmee/ranking', ['admin'], async ({ user, query }) => {
-    supervisor(user);
+  route('GET', '/api/tasmee/ranking', 'sup', async ({ user, query }) => {
     const period = query.get('period') || 'month';
     let range;
     let key;
@@ -864,9 +815,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
   });
 
   // 🏅 وسام: نجم الأسبوع (kind=week_star, period=2026-W49) أو الأول في الشهر (month_top, 2026-12)…
-  route('POST', '/api/tasmee/badges', ['admin'], async ({ user, body }) => {
-    supervisor(user);
-    writable(user);
+  route('POST', '/api/tasmee/badges', 'sup', async ({ user, body }) => {
     const sid = int(body.student_id, 'الطالب', 1, 1e9);
     const kind = ['week_star', 'month_top', 'mastery', 'attendance', 'custom'].includes(body.kind) ? body.kind : 'custom';
     const period = String(body.period || '').trim();
@@ -880,16 +829,13 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     await notice(sid, 'badge', `🏅 وسام لـ ${s?.full_name || ''}`, `${kind === 'week_star' ? 'نجم الأسبوع' : kind === 'month_top' ? 'الأول في الشهر' : body.note || 'وسام'} — ${period}`);
     return [201, { ok: true }];
   });
-  route('DELETE', '/api/tasmee/badges/:id', ['admin'], async ({ user, params }) => {
-    supervisor(user);
-    writable(user);
+  route('DELETE', '/api/tasmee/badges/:id', 'sup', async ({ user, params }) => {
     await pool.query('DELETE FROM quran_badges WHERE id = $1', [params.id]);
     return { ok: true };
   });
 
   // تقرير فترة (يومي / أسبوعي / شهري): لكل طالب ما أنجزه، أخطاؤه، الأخطاء القديمة التي تجاوزها والتي يكرّرها
-  route('GET', '/api/tasmee/report', ['admin'], async ({ user, query }) => {
-    supervisor(user);
+  route('GET', '/api/tasmee/report', 'sup', async ({ user, query }) => {
     const period = ['day', 'week', 'month'].includes(query.get('period')) ? query.get('period') : 'week';
     let from;
     let to;
@@ -947,23 +893,21 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, permsOf
     return { period, key, from, to, center: settings.center_name, supervisor_phone: settings.supervisor_phone, students };
   });
 
-  route('GET', '/api/tasmee/audio/:id', ['admin'], async ({ user, params }) => {
-    supervisor(user);
-    const a = await one('SELECT mime, data FROM quran_audio WHERE id = $1', [params.id]);
-    if (!a) throw new HttpError(404, 'التسجيل غير موجود');
-    return new Response(Buffer.from(a.data, 'base64'), { headers: { 'Content-Type': a.mime, 'Cache-Control': 'private, max-age=3600' } });
+  route('GET', '/api/tasmee/audio/:id', 'sup', async ({ params }) => {
+    const a = await one('SELECT mime, r2_key FROM quran_audio WHERE id = $1', [params.id]);
+    const obj = a && audio ? await audio.get(a.r2_key) : null;
+    if (!obj) throw new HttpError(404, 'التسجيل غير موجود');
+    return new Response(obj.body, { headers: { 'Content-Type': a.mime, 'Cache-Control': 'private, max-age=3600' } });
   });
 
-  route('GET', '/api/tasmee/settings', ['admin'], async ({ user }) => {
-    supervisor(user);
-    // سياسة الحفظ: التسجيلات الأقدم من المدة المحدّدة تُحذف
+  route('GET', '/api/tasmee/settings', 'sup', async () => {
+    // سياسة الحفظ: التسجيلات الأقدم من المدة المحدّدة تُحذف من R2 ومن القاعدة
     const st = await getSetting();
-    await pool.query(`DELETE FROM quran_audio WHERE created_at < now() - make_interval(days => $1)`, [Number(st.audio_days) || 30]);
-    return { settings: st };
+    const old = await all(`DELETE FROM quran_audio WHERE created_at < now() - make_interval(days => $1) RETURNING r2_key`, [Number(st.audio_days) || 30]);
+    if (old.length && audio) waitUntil(audio.delete(old.map((o) => o.r2_key)));
+    return { settings: st, audio_storage: !!audio, trial: cfg.trial, max_students: Number.isFinite(cfg.maxStudents) ? cfg.maxStudents : null };
   });
-  route('PUT', '/api/tasmee/settings', ['admin'], async ({ user, body }) => {
-    supervisor(user);
-    writable(user);
+  route('PUT', '/api/tasmee/settings', 'admin', async ({ user, body }) => {
     const st = {
       save_audio: !!body.save_audio,
       audio_days: int(body.audio_days ?? 30, 'مدة الحفظ', 1, 365),

@@ -7,7 +7,7 @@ import { createHandler } from './lib/app.js';
 
 const root = path.dirname(new URL(import.meta.url).pathname);
 const PUBLIC = path.join(root, 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 let connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -43,8 +43,7 @@ const server = http.createServer(async (req, res) => {
   }
   // الروابط القصيرة للعموم (/exam/123456، /vote/123456) تفتح التطبيقة نفسها
   const page = url.pathname === '/' || (/^\/(exam|vote)\/\d+\/?$/.test(url.pathname) || /^\/rooms\/?$/.test(url.pathname)) ? '/index.html' : url.pathname;
-  // 📖 المسمّع الذكي: /tasmee و /tasmee/ تفتحان صفحته
-  const file = path.join(PUBLIC, path.normalize(/^\/tasmee\/?$/.test(page) ? '/tasmee/index.html' : page));
+  const file = path.join(PUBLIC, path.normalize(page));
   try {
     if (!file.startsWith(PUBLIC)) throw new Error('outside');
     const content = await fs.readFile(file);

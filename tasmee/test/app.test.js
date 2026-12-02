@@ -2,24 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import pg from 'pg';
-import { NetlifyDB } from '@netlify/database-dev';
-import { createHandler } from '../lib/app.js';
-import { TOTAL_AYAHS, ayahRef } from '../lib/tasmee.js';
-import { QUARTERS } from '../lib/quran-meta.js';
+import { handle } from '../src/app.js';
+import { TOTAL_AYAHS, ayahRef } from '../src/routes.js';
+import { QUARTERS } from '../src/quran-meta.js';
+import { localPool } from '../scripts/local-db.mjs';
 
-let db, pool, handle;
-
+let pool;
+const env = { ADMIN_PASSWORD: 'admin-pass-123', TRIAL: '1', TRIAL_MAX_STUDENTS: '3' };
 test.before(async () => {
-  db = new NetlifyDB();
-  const connectionString = await db.start();
-  await db.applyMigrations(new URL('../netlify/database/migrations', import.meta.url).pathname);
-  pool = new pg.Pool({ connectionString });
-  handle = createHandler(pool, { adminPassword: 'admin123' });
+  pool = await localPool();
 });
 test.after(async () => {
   await pool.end();
-  await db.stop();
 });
 
 async function call(method, url, body, cookie) {
@@ -28,13 +22,14 @@ async function call(method, url, body, cookie) {
       method,
       headers: { ...(cookie ? { cookie } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
-    })
+    }),
+    { pool, env }
   );
   return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
 }
 const as = (cookie) => (method, url, body) => call(method, url, body, cookie);
 async function adminLogin(username, password) {
-  const res = await call('POST', '/api/login', { username, password });
+  const res = await call('POST', '/api/sup/login', { username, password });
   assert.strictEqual(res.status, 200);
   return as(res.headers.get('set-cookie').split(';')[0]);
 }
@@ -45,7 +40,7 @@ async function studentLogin(username, password) {
 }
 
 test('Qalun text: 6214 ayahs, 240 quarters, metadata consistent with the mushaf file', () => {
-  const data = JSON.parse(fs.readFileSync(new URL('../public/tasmee/qalun.json', import.meta.url)));
+  const data = JSON.parse(fs.readFileSync(new URL('../public/qalun.json', import.meta.url)));
   assert.strictEqual(data.ayahs.length, 6214);
   assert.strictEqual(TOTAL_AYAHS, 6214);
   assert.strictEqual(data.quarters.length, 240);
@@ -60,11 +55,11 @@ test('Qalun text: 6214 ayahs, 240 quarters, metadata consistent with the mushaf 
 test('matching engine: correct reading, substitution, skipped words, order, repeats, Uthmani spelling', () => {
   const ctx = {};
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(new URL('../public/tasmee/quran.js', import.meta.url), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(new URL('../public/quran.js', import.meta.url), 'utf8'), ctx);
   const Q = ctx.Quran;
   // المصفوفات تأتي من سياق vm آخر
   const plain = (x) => JSON.parse(JSON.stringify(x));
-  const M = Q.build(JSON.parse(fs.readFileSync(new URL('../public/tasmee/qalun.json', import.meta.url))));
+  const M = Q.build(JSON.parse(fs.readFileSync(new URL('../public/qalun.json', import.meta.url))));
   // الفاتحة كاملة مع الاستعاذة والبسملة: لا أخطاء (الرسم العثماني: العلمين، ملك…)
   let s = Q.createSession(M, ...M.range.sura(1));
   s.feed('أعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم ملك يوم الدين');
@@ -108,13 +103,19 @@ test('matching engine: correct reading, substitution, skipped words, order, repe
 });
 
 test('tasmee: supervisor registers students, opens the room; students only enter when allowed; error memory and reports', async () => {
-  const admin = await adminLogin('admin', 'admin123');
-  // مشرف دون صلاحية «المسمّع الذكي»: ممنوع
-  const ins = await pool.query(`INSERT INTO users (username, password_hash, full_name, role, approved) SELECT 'nq', password_hash, 'NQ', 'admin', true FROM users WHERE username = 'admin' RETURNING id`);
-  assert.ok(ins.rows[0].id);
-  const nq = await adminLogin('nq', 'admin123');
-  assert.strictEqual((await nq('GET', '/api/tasmee/students')).status, 403);
+  const admin = await adminLogin('admin', 'admin-pass-123');
   assert.strictEqual((await call('GET', '/api/tasmee/students')).status, 401);
+  // مشرف عادي: يدير الطلبة، لكن لا يدير المشرفين ولا الإعدادات
+  assert.strictEqual((await admin('POST', '/api/supervisors', { username: 'sup1', full_name: 'مشرف', password: 'short' })).status, 400);
+  assert.strictEqual((await admin('POST', '/api/supervisors', { username: 'sup1', full_name: 'مشرف', password: 'sup-pass-123' })).status, 201);
+  const sup1 = await adminLogin('sup1', 'sup-pass-123');
+  assert.strictEqual((await sup1('GET', '/api/tasmee/students')).status, 200);
+  assert.strictEqual((await sup1('GET', '/api/supervisors')).status, 403);
+  assert.strictEqual((await sup1('PUT', '/api/tasmee/settings', { tests_weak: 3 })).status, 403);
+  assert.strictEqual((await admin('PUT', '/api/tasmee/settings', { tests_weak: 5, tests_similar: 2, tests_random: 2 })).status, 200);
+  // طلب يغيّر شيئًا من موقع آخر: مرفوض
+  const cross = await handle(new Request('http://localhost/api/tasmee/students', { method: 'POST', headers: { origin: 'https://evil.example', 'Content-Type': 'application/json' }, body: '{}' }), { pool, env });
+  assert.strictEqual(cross.status, 403);
 
   const c = await admin('POST', '/api/tasmee/students', { full_name: 'أحمد', username: 'ahmed1', password: '1234', memorized: [112, 113, 114, 999], daily_wird: 'ربع حزب' });
   assert.strictEqual(c.status, 201, JSON.stringify(c.body));
@@ -126,6 +127,7 @@ test('tasmee: supervisor registers students, opens the room; students only enter
   const st = await studentLogin('ahmed1', '1234');
   assert.strictEqual((await st('GET', '/api/tasmee/whoami')).body.role, 'student');
   assert.strictEqual((await admin('GET', '/api/tasmee/whoami')).body.role, 'supervisor');
+  assert.strictEqual((await admin('GET', '/api/tasmee/whoami')).body.trial, true);
   // الطالب لا يصل إلى واجهة المشرف
   assert.strictEqual((await st('GET', '/api/tasmee/students')).status, 401);
 
@@ -248,4 +250,14 @@ test('tasmee: supervisor registers students, opens the room; students only enter
   await admin('PUT', `/api/tasmee/students/${sid}`, { full_name: 'أحمد', username: 'ahmed1', active: false });
   assert.strictEqual((await st('GET', '/api/tasmee/me')).status, 401);
   assert.strictEqual((await call('POST', '/api/tasmee/login', { username: 'ahmed1', password: '1234' })).status, 403);
+
+  // النسخة التجريبية: 3 طلبة على الأقصى في هذا الاختبار
+  assert.strictEqual((await admin('POST', '/api/tasmee/students', { full_name: 'ب', username: 'bbb2', password: '1234' })).status, 201);
+  assert.strictEqual((await admin('POST', '/api/tasmee/students', { full_name: 'ج', username: 'ccc3', password: '1234' })).status, 201);
+  const cap = await admin('POST', '/api/tasmee/students', { full_name: 'د', username: 'ddd4', password: '1234' });
+  assert.strictEqual(cap.status, 403);
+  assert.match(cap.body.error, /التجريبية/);
+  // حماية من التخمين: بعد 8 محاولات فاشلة يُغلق الدخول مؤقتًا
+  for (let k = 0; k < 8; k++) await call('POST', '/api/tasmee/login', { username: 'bbb2', password: 'xxxx' });
+  assert.strictEqual((await call('POST', '/api/tasmee/login', { username: 'bbb2', password: '1234' })).status, 429);
 });

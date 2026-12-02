@@ -1,4 +1,4 @@
-// 📖 المسمّع الذكي — لوحة المشرف (حساب فيد بصلاحية «المسمّع الذكي»)
+// 📖 المسمّع الذكي — لوحة المشرف (المشرف العام يدير أيضًا حسابات المشرفين والإعدادات)
 const Supervisor = (() => {
   const st = { who: null, M: null, timer: null, students: null };
   const STATUS = {
@@ -39,7 +39,7 @@ const Supervisor = (() => {
         ${logoMark}
         <div class="title">المسمّع الذكي — لوحة المشرف<small>${esc(st.who.name)} · رواية قالون عن نافع</small></div>
         <a class="icon-btn" href="#/s/notices" title="التنبيهات">🔔${unseen ? `<span class="dot">${unseen}</span>` : ''}</a>
-        <a class="icon-btn" href="/" title="الرجوع إلى فيد">⌂</a>
+        <button class="icon-btn" id="sup-out" title="خروج">⎋</button>
       </div>
       <nav class="tabs">${tabs.map(([k, h, l]) => `<a href="${h}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</nav></header>`;
   }
@@ -233,7 +233,7 @@ const Supervisor = (() => {
   }
 
   function credentialsBox(b) {
-    const link = `${location.origin}/tasmee/`;
+    const link = `${location.origin}/`;
     const msg = `السلام عليكم ورحمة الله\nحساب ${b.full_name} في «المسمّع الذكي»:\nالرابط: ${link}\nاسم المستخدم: ${b.username}\nكلمة السر: ${b.password}\nلا يمكن الدخول إلى غرفة التسميع إلا في الموعد المحدّد.`;
     setTimeout(() => {
       dialog({
@@ -481,9 +481,18 @@ const Supervisor = (() => {
   }
 
   async function settingsPage() {
-    const { settings: s } = await api('GET', '/api/tasmee/settings');
+    const { settings: s, audio_storage: r2, trial, max_students: max } = await api('GET', '/api/tasmee/settings');
+    const admin = !!st.who.admin;
+    const sups = admin ? (await api('GET', '/api/supervisors')).supervisors : [];
     $('#app').innerHTML = `${shell('settings')}
-    <div class="wrap"><form class="card" id="sf">
+    <div class="wrap">
+    ${trial ? `<div class="card" style="background:var(--warn-soft);border:0"><b>🧪 نسخة تجريبية</b><p class="small" style="margin:.3rem 0 0">حتى ${max} طالبًا. لا تُنشر النسخة النهائية إلا بعد انتهاء التجربة واعتماد النتائج.</p></div>` : ''}
+    <div class="card"><div class="row between"><h3 style="margin:0">حسابي</h3><button class="btn ghost small" id="my-pw">تغيير كلمة السر</button></div></div>
+    ${admin ? `<div class="card"><div class="row between"><h3 style="margin:0">المشرفون</h3><button class="btn ghost small" id="sup-add">+ مشرف</button></div>
+      <div class="list">${sups.map((x) => `<div class="it"><div class="grow"><b>${esc(x.full_name)}</b><span class="muted small" dir="ltr">${esc(x.username)}</span></div>
+        <span class="pill ${x.role === 'admin' ? '' : 'gray'}">${x.role === 'admin' ? 'مشرف عام' : 'مشرف'}</span>${x.active ? '' : '<span class="pill red">موقوف</span>'}
+        <button class="btn ghost small" data-sup="${x.id}">تعديل</button></div>`).join('')}</div></div>` : ''}
+    <form class="card" id="sf" ${admin ? '' : 'hidden'}>
       <h3>الإعدادات</h3>
       <label>اسم المركز</label><input name="center_name" value="${esc(s.center_name)}">
       <div class="grid2"><div><label>هاتف المشرف (واتساب للتقارير)</label><input name="supervisor_phone" dir="ltr" value="${esc(s.supervisor_phone)}"></div><div><label>بريد المشرف</label><input name="supervisor_email" dir="ltr" value="${esc(s.supervisor_email)}"></div></div>
@@ -492,7 +501,8 @@ const Supervisor = (() => {
         <div><label>المتشابهات</label><input name="tests_similar" type="number" min="0" max="10" value="${s.tests_similar}"></div>
         <div><label>أسئلة عشوائية</label><input name="tests_random" type="number" min="0" max="10" value="${s.tests_random}"></div></div>
       <h3 style="margin-top:1.4rem">تسجيلات الصوت والخصوصية</h3>
-      <label class="check" style="color:var(--text)"><input type="checkbox" name="save_audio" style="width:auto" ${s.save_audio ? 'checked' : ''}> حفظ تسجيل صوت كل مقطع (للمشرف فقط)</label>
+      <label class="check" style="color:var(--text)"><input type="checkbox" name="save_audio" style="width:auto" ${s.save_audio ? 'checked' : ''} ${r2 ? '' : 'disabled'}> حفظ تسجيل صوت كل مقطع (للمشرف فقط)</label>
+      ${r2 ? '' : '<p class="small" style="color:var(--warn)">مخزن التسجيلات (Cloudflare R2) غير مربوط بعد: انظر README.</p>'}
       <label>تُحذف التسجيلات آليًا بعد (يوم)</label><input name="audio_days" type="number" min="1" max="365" value="${s.audio_days}">
       <p class="muted small">الاستماع والمقارنة يتمّان في متصفّح الطالب عبر خدمة التعرّف على الصوت في المتصفح (Google في Chrome، Apple في Safari). لا يُحفظ الصوت في المنصة إلا إذا فعّلت الخيار أعلاه.</p>
       <button class="btn accent block" style="margin-top:1rem">حفظ</button></form></div>`;
@@ -510,7 +520,41 @@ const Supervisor = (() => {
         toast(err.message);
       }
     };
+    $('#my-pw').onclick = () =>
+      dialog({
+        title: 'تغيير كلمة السر',
+        body: '<label>الحالية</label><input name="current" type="password" dir="ltr"><label>الجديدة (8 أحرف على الأقل)</label><input name="next" type="password" dir="ltr">',
+        onOk: async (f) => {
+          await api('POST', '/api/sup/password', { current: f.current.value, next: f.next.value });
+          toast('تغيّرت كلمة السر');
+        },
+      });
+    const supForm = (x) =>
+      dialog({
+        title: x ? `تعديل: ${x.full_name}` : 'مشرف جديد',
+        body: `<label>الاسم</label><input name="full_name" value="${esc(x?.full_name || '')}" required>
+          ${x ? '' : '<label>اسم المستخدم (لاتيني)</label><input name="username" dir="ltr" required>'}
+          <label>${x ? 'كلمة سر جديدة (اتركها فارغة)' : 'كلمة السر (8 أحرف على الأقل)'}</label><input name="password" dir="ltr">
+          <label>الدور</label><select name="role"><option value="supervisor">مشرف (الطلبة، المواعيد، التقارير)</option><option value="admin" ${x?.role === 'admin' ? 'selected' : ''}>مشرف عام (+ المشرفون والإعدادات)</option></select>
+          ${x ? `<label class="check" style="color:var(--text)"><input type="checkbox" name="active" style="width:auto" ${x.active ? 'checked' : ''}> الحساب مفعّل</label>` : ''}`,
+        onOk: async (f) => {
+          const body = { full_name: f.full_name.value, password: f.password.value, role: f.role.value };
+          if (x) await api('PUT', `/api/supervisors/${x.id}`, { ...body, active: f.active.checked });
+          else await api('POST', '/api/supervisors', { ...body, username: f.username.value });
+          settingsPage();
+        },
+      });
+    $('#sup-add')?.addEventListener('click', () => supForm(null));
+    $$('[data-sup]').forEach((b) => (b.onclick = () => supForm(sups.find((x) => x.id === Number(b.dataset.sup)))));
   }
+
+  // الخروج (الزرّ في الشريط العلوي لكل الصفحات)
+  document.addEventListener('click', async (e) => {
+    if (!e.target.closest('#sup-out')) return;
+    await api('POST', '/api/sup/logout').catch(() => {});
+    location.hash = '';
+    location.reload();
+  });
 
   return { start };
 })();
