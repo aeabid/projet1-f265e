@@ -62,6 +62,8 @@
       // الرسم الإملائي لكل كلمة (كما تكتبه خدمات التعرّف على الصوت)، وكلمة حفص في مواضع الخلاف
       imla: a[7] ? a[7].split('|') : null,
       alt: a[8] || null,
+      // سطر كل كلمة في الصفحة ('a' = 1 … 'o' = 15؛ حرف كبير = في الصفحة الموالية)
+      lines: a[9] || null,
       quarterStart: false,
     }));
     const suraStart = [];
@@ -109,7 +111,45 @@
       return [...map.values()].filter((g) => g.length >= 2 && g.every((id) => set.has(id)));
     }
 
-    return { ayahs, suras, pages, quarters: data.quarters, range, ref, quarterOf, hizbLabel, similarGroups, riwaya: data.riwaya, source: data.source };
+    // أسطر صفحة: [سطر 1..15] كل سطر: { head: رقم السورة } أو { basmala } أو قائمة [{ id, wi }] و{ id, mark }
+    function pageLines(p) {
+      const ids = [...(pages[p] || [])];
+      const prevIds = pages[p - 1] || [];
+      const lastPrev = prevIds.length ? ayahs[prevIds[prevIds.length - 1] - 1] : null;
+      if (lastPrev && lastPrev.lines && /[A-Z]/.test(lastPrev.lines)) ids.unshift(lastPrev.id);
+      const lines = [];
+      const at = (l) => (lines[l] ||= []);
+      for (const id of ids) {
+        const a = ayahs[id - 1];
+        const own = a.page === p; // كلمات هذه الصفحة: حروف صغيرة إن كانت الآية تبدأ هنا، وكبيرة إن بدأت في السابقة
+        let last = null;
+        a.words.forEach((w, wi) => {
+          const ch = a.lines ? a.lines[wi] : 'a';
+          const next = ch >= 'A' && ch <= 'Z';
+          if (next === own) return;
+          const l = ch.toLowerCase().charCodeAt(0) - 96;
+          at(l).push({ id, wi });
+          last = l;
+        });
+        const lastCh = a.lines ? a.lines[a.lines.length - 1] : 'a';
+        const endsHere = own ? !(lastCh >= 'A' && lastCh <= 'Z') : true;
+        if (last && endsHere) at(last).push({ id, mark: true });
+        if (own && a.aya === 1 && a.lines) {
+          const l = a.lines.charCodeAt(0) - 96;
+          if (a.sura === 9) lines[l - 1] = { head: a.sura };
+          else {
+            lines[l - 2] = { head: a.sura };
+            lines[l - 1] = { basmala: true };
+          }
+        }
+      }
+      const n = Math.max(p <= 2 ? 0 : 15, lines.length - 1);
+      const out = [];
+      for (let l = 1; l <= n; l++) out.push(lines[l] || []);
+      return out;
+    }
+
+    return { ayahs, suras, pages, quarters: data.quarters, range, ref, quarterOf, hizbLabel, similarGroups, pageLines, riwaya: data.riwaya, source: data.source };
   }
 
   // ---------- محرّك التسميع (الإصدار 2) ----------

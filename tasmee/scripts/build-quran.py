@@ -77,6 +77,84 @@ def align_hafs_ayah(uth, iml):
     return out
 
 
+def layout_lines(qal):
+    """توزيع كلمات كل صفحة على أسطرها (15) كالمصحف المطبوع.
+
+    المعروف من نص المجمع: سطر بداية كل آية وسطر نهايتها. المجهول: موضع انقسام الآية بين سطرين.
+    نختاره بالبرمجة الديناميكية بحيث تتقارب أطوال الأسطر (المصحف مضبوط الأسطر)، مع احترام كل القيود.
+    يعيد لكل آية سلسلة: لكل كلمة حرف سطرها ('a' = السطر 1 … 'o' = 15)، وحرف كبير إن كانت في الصفحة الموالية.
+    """
+    from collections import defaultdict
+    segs = defaultdict(list)  # page -> [(ayah_idx, [word indexes], Ls, Le, marker, next_page)]
+    for idx, x in enumerate(qal):
+        ws = words_of(x['aya_text'])
+        p = str(x['page']).split('-')
+        ls, le = x['line_start'], x['line_end']
+        if len(p) == 2:  # آية بين صفحتين
+            a_lines, b_lines = 15 - ls + 1, le
+            s = max(1, min(len(ws) - 1, round(len(ws) * a_lines / (a_lines + b_lines))))
+            segs[int(p[0])].append((idx, list(range(0, s)), ls, 15, False, False))
+            segs[int(p[1])].append((idx, list(range(s, len(ws))), 1, le, True, True))
+        else:
+            segs[int(p[0])].append((idx, list(range(len(ws))), ls, le, True, False))
+    out = {}
+    for page, items in segs.items():
+        toks = []  # (ayah_idx, word|None for marker, lo, hi, width, next_page)
+        for idx, wl, ls, le, marker, nxt in items:
+            ws = words_of(qal[idx]['aya_text'])
+            for k, wi in enumerate(wl):
+                lo = hi = None
+                lo, hi = ls, le
+                if k == 0:
+                    hi = ls
+                if not marker and k == len(wl) - 1:
+                    lo = le
+                toks.append((idx, wi, lo, hi, len(canon(ws[wi])) + 1.2, nxt))
+            if marker:
+                toks.append((idx, None, le, le, 2.2, nxt))
+        lines = sorted({t for tk in toks for t in range(tk[2], tk[3] + 1)})
+        N = len(toks)
+        width = sum(t[4] for t in toks)
+        target = width / max(1, len(lines))
+        INF = float('inf')
+        # f[k][i]: أقل تكلفة لوضع الكلمات من i إلى النهاية في الأسطر من k
+        f = [[INF] * (N + 1) for _ in range(len(lines) + 1)]
+        nxt_j = [[None] * (N + 1) for _ in range(len(lines) + 1)]
+        f[len(lines)][N] = 0
+        for k in range(len(lines) - 1, -1, -1):
+            L = lines[k]
+            for i in range(N - 1, -1, -1):
+                w = 0
+                for j in range(i, N):
+                    t = toks[j]
+                    if not (t[2] <= L <= t[3]):
+                        break
+                    w += t[4]
+                    c = f[k + 1][j + 1]
+                    if c < INF:
+                        c += (w - target) ** 2
+                        if c < f[k][i]:
+                            f[k][i] = c
+                            nxt_j[k][i] = j + 1
+        if f[0][0] == INF:
+            raise SystemExit(f'تعذّر توزيع الصفحة {page}')
+        assign = {}
+        i = 0
+        for k in range(len(lines)):
+            j = nxt_j[k][i]
+            for t in toks[i:j]:
+                if t[1] is not None:
+                    assign[(t[0], t[1])] = (lines[k], t[5])
+            i = j
+        for idx, wl, *_ in items:
+            for wi in wl:
+                out.setdefault(idx, {})[wi] = assign[(idx, wi)]
+    res = {}
+    for idx, m in out.items():
+        res[idx] = ''.join((chr(ord('A') + l - 1) if nxt else chr(ord('a') + l - 1)) for wi, (l, nxt) in sorted(m.items()))
+    return res
+
+
 def main():
     qal_path, hafs_path, quarters_path, out_path = sys.argv[1:5]
     qal = json.load(open(qal_path, encoding='utf8'))
@@ -156,6 +234,11 @@ def main():
         for ai, (im, va) in per.items():
             ayahs[ai][7] = '|'.join(im)
             ayahs[ai][8] = va or None
+    # أسطر الصفحات (15 سطرًا كالمصحف): a[9]
+    lay = layout_lines(qal)
+    assert len(ayahs) == len(qal)
+    for idx in range(len(ayahs)):
+        ayahs[idx].append(lay[idx])
     out = {
         'riwaya': 'قالون عن نافع',
         'source': 'مجمع الملك فهد لطباعة المصحف الشريف — نص قالون (الإصدار 10)، والرسم الإملائي ومواضع الخلاف من نص حفص (الإصدار 18)',

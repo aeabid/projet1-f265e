@@ -159,43 +159,70 @@ const loadMushaf = () =>
 
 // يرسم الآيات من..إلى صفحةً صفحة، كل كلمة في <span class="w" data-i>
 // ---------- المصحف صفحاتٍ (كالمصحف الورقي) ----------
-// صفحة كاملة (كل آياتها)، والكلمات داخل المقطع وحدها تحمل data-i (ترتيبها في جلسة التسميع)
+// صفحة كاملة كالمصحف المطبوع: 15 سطرًا (رأس السورة والبسملة في أسطرهما)، والكلمات داخل المقطع وحدها تحمل data-i
 function mushafPagesHtml(M, from, to) {
   const first = M.ayahs[from - 1].page;
-  const last = M.ayahs[to - 1].page;
+  const lastA = M.ayahs[to - 1];
+  const last = lastA.lines && /[A-Z]/.test(lastA.lines) ? lastA.page + 1 : lastA.page;
+  // ترتيب كلمات المقطع في الجلسة
+  const order = new Map();
   let i = 0;
+  for (let id = from; id <= to; id++) M.ayahs[id - 1].words.forEach((w, wi) => order.set(`${id}:${wi}`, i++));
   let html = '';
   for (let p = first; p <= last; p++) {
-    const ids = M.pages[p] || [];
-    const a0 = M.ayahs[ids[0] - 1];
-    let body = '';
-    let open = false;
-    for (const id of ids) {
-      const a = M.ayahs[id - 1];
-      const inRange = id >= from && id <= to;
-      if (a.aya === 1) {
-        if (open) body += '</div>';
-        open = false;
-        body += `<div class="sura-head">سُورَةُ ${esc(M.suras[a.sura - 1].name)}</div>`;
-        if (a.sura !== 1 && a.sura !== 9) body += `<div class="basmala">${Quran.BASMALA}</div>`;
-      }
-      if (!open) {
-        body += '<div class="qtext">';
-        open = true;
-      }
-      body += `<span class="ay${inRange ? '' : ' out'}" data-ayah="${id}">${a.quarterStart ? '<span class="rub">۞ </span>' : ''}${a.words
-        .map((w) => (inRange ? `<span class="w" data-i="${i++}">${esc(w)}</span>` : `<span class="w">${esc(w)}</span>`))
-        .join(' ')} <span class="mk">${Quran.arNum(a.aya)}</span></span> `;
-    }
-    if (open) body += '</div>';
-    const q = M.quarterOf(ids[0]);
-    html += `<section class="mpage" data-page="${p}" hidden>
-      <header class="mpage-head"><span>${esc(M.suras[a0.sura - 1].name)}</span><span>${esc(M.hizbLabel(q))} · الجزء ${Quran.arNum(a0.juz)}</span></header>
-      <div class="mpage-body">${body}</div>
-      <footer class="mpage-foot"><span>${Quran.arNum(p)}</span></footer>
-    </section>`;
+    const rows = M.pageLines(p);
+    const body = rows
+      .map((row) => {
+        if (row.head) return `<div class="ln head"><span class="sura-frame">سُورَةُ ${esc(M.suras[row.head - 1].name)}</span></div>`;
+        if (row.basmala) return `<div class="ln basm"><span>${Quran.BASMALA}</span></div>`;
+        if (!row.length) return '<div class="ln"></div>';
+        // آيات السطر: كل كلمة في <span class="w">، وعلامة الآية بعد آخر كلمة
+        return `<div class="ln txt">${row
+          .map((t) => {
+            const a = M.ayahs[t.id - 1];
+            const out = t.id < from || t.id > to ? ' out' : '';
+            if (t.mark) return `<span class="mk${out}" data-ayah="${t.id}">${Quran.arNum(a.aya)}</span>`;
+            const k = order.get(`${t.id}:${t.wi}`);
+            const rub = t.wi === 0 && a.quarterStart ? '<span class="rub">۞</span>' : '';
+            return `${rub}<span class="w${out}" data-ayah="${t.id}"${k !== undefined ? ` data-i="${k}"` : ''}>${esc(a.words[t.wi])}</span>`;
+          })
+          .join('')}</div>`;
+      })
+      .join('');
+    const a0 = M.ayahs[(M.pages[p] || [from])[0] - 1];
+    html += `<section class="mpage${p <= 2 ? ' opening' : ''}" data-page="${p}" data-sura="${esc(M.suras[a0.sura - 1].name)}" data-juz="${a0.juz}" data-q="${M.quarterOf(a0.id)}" hidden>
+      <div class="mpage-body">${body}</div></section>`;
   }
   return html;
+}
+
+// حجم الخطّ: 15 سطرًا تملأ ارتفاع الصفحة، وأطول سطر يملأ عرضها (ثم تُوزَّع الكلمات على العرض كاملًا)
+function fitPage(pageEl) {
+  const body = pageEl.querySelector('.mpage-body');
+  const lines = [...body.querySelectorAll('.ln')];
+  if (!lines.length || !body.clientHeight) return;
+  const n = Math.max(lines.length, pageEl.classList.contains('opening') ? 8 : 15);
+  const lh = body.clientHeight / n;
+  body.style.setProperty('--lh', `${lh}px`);
+  // خطّ كبير بقدر ما يسمح ارتفاع السطر، ثم يُصغَّر كل سطر طويل وحده ليدخل في العرض (كضبط أسطر المصحف)
+  const fs = Math.min(lh * 0.58, body.clientWidth / 9.5);
+  body.style.fontSize = `${fs}px`;
+  body.classList.add('measure');
+  const W = body.clientWidth * 0.985;
+  const widths = lines.map((l) => {
+    l.style.fontSize = '';
+    return l.classList.contains('txt') ? l.scrollWidth : 0;
+  });
+  body.classList.remove('measure');
+  // حجم موحّد يناسب أغلب الأسطر (80%)، ولا يُصغَّر وحده إلا السطر الأطول من العرض
+  const sorted = widths.filter(Boolean).sort((x, y) => x - y);
+  const p80 = sorted[Math.floor(sorted.length * 0.8)] || W;
+  const base = fs * Math.min(1, W / p80);
+  body.style.fontSize = `${base}px`;
+  lines.forEach((l, k) => {
+    const w = (widths[k] * base) / fs;
+    if (w > W) l.style.fontSize = `${(base * W) / w}px`;
+  });
 }
 
 // التنقّل بين الصفحات: أزرار وسحب. RTL: السحب نحو اليمين = الصفحة التالية (كقلب ورقة المصحف)
@@ -211,7 +238,7 @@ function pager(root, { onChange } = {}) {
     pages[k].classList.remove('flip-fwd', 'flip-back');
     void pages[k].offsetWidth;
     pages[k].classList.add(`flip-${dir}`);
-    pages[k].closest('.mushaf')?.scrollTo({ top: 0 });
+    fitPage(pages[k]);
     onChange?.(Number(pages[k].dataset.page), manual, k, pages.length);
   };
   const showPage = (p, manual = false) => {
@@ -228,6 +255,15 @@ function pager(root, { onChange } = {}) {
     x0 = null;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) show(cur + (dx > 0 ? 1 : -1), true);
   });
+  // لمس طرف الصفحة: الطرف الأيسر = التالية، الأيمن = السابقة (كقلب ورقة المصحف)
+  root.addEventListener('click', (e) => {
+    if (e.target.closest('button, a')) return;
+    const r = root.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    if (x < r.width * 0.12) show(cur + 1, true);
+    else if (x > r.width * 0.88) show(cur - 1, true);
+  });
+  addEventListener('resize', () => pages[cur] && fitPage(pages[cur]));
   pages.length && show(0);
   return { show, showPage, next: () => show(cur + 1, true), prev: () => show(cur - 1, true), get index() { return cur; }, get count() { return pages.length; }, pageOf: (k) => Number(pages[k]?.dataset.page) };
 }
@@ -338,6 +374,102 @@ class Listener {
     try {
       this.rec?.stop();
     } catch {}
+  }
+}
+
+// ---------- الاستماع عبر Whisper (Cloudflare) ----------
+// يسجّل الصوت ويقطعه عند وقفات القارئ (أو كل 14 ثانية)، ويرسل كل قطعة إلى الخادم، والنصوص تصل بترتيبها
+class CloudListener {
+  constructor({ onFinal, onInterim, onError }) {
+    Object.assign(this, { onFinal, onInterim, onError });
+    this.chain = Promise.resolve();
+    this.active = false;
+  }
+  static supported() {
+    return !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+  }
+  async start() {
+    this.active = true;
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    } catch {
+      this.active = false;
+      this.onError?.('لم يُسمح باستعمال الميكروفون. اسمح به من إعدادات المتصفح ثم أعد المحاولة.');
+      return;
+    }
+    this.type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const an = this.ctx.createAnalyser();
+    an.fftSize = 1024;
+    this.ctx.createMediaStreamSource(this.stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    let floor = 0.01;
+    this._newRec();
+    this.timer = setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += v * v;
+      const rms = Math.sqrt(sum / buf.length);
+      floor = Math.min(Math.max(floor * 0.995 + rms * 0.005, 0.003), 0.05); // ضجيج المكان
+      const now = Date.now();
+      if (rms > Math.max(0.015, floor * 2.5)) {
+        this.spoke = true;
+        this.silent = null;
+      } else if (this.spoke && !this.silent) this.silent = now;
+      const len = now - this.t0;
+      // وقفة (≥ 0.7 ث) بعد كلام، أو 14 ثانية: نقطع ونرسل
+      if ((this.spoke && this.silent && now - this.silent > 700 && len > 1500) || len > 14000) this._cut();
+    }, 100);
+  }
+  _newRec() {
+    const mr = new MediaRecorder(this.stream, this.type ? { mimeType: this.type, audioBitsPerSecond: 32000 } : undefined);
+    const chunks = [];
+    const spoke = () => this.spoke;
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    mr.onstop = () => {
+      if (mr._hadSpeech) this._send(new Blob(chunks, { type: mr.mimeType }));
+    };
+    mr.start();
+    this.mr = mr;
+    this.t0 = Date.now();
+    this.spoke = false;
+    this.silent = null;
+    mr._spoke = spoke;
+  }
+  _cut() {
+    const old = this.mr;
+    old._hadSpeech = this.spoke;
+    if (this.active) this._newRec();
+    if (old.state !== 'inactive') old.stop();
+  }
+  _send(blob) {
+    if (blob.size < 1500) return;
+    const req = new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result);
+      fr.readAsDataURL(blob);
+    })
+      .then((audio) => api('POST', '/api/tasmee/me/asr', { audio }))
+      .then((r) => r.text)
+      .catch((e) => (this.onError?.(e.message), ''));
+    this.onInterim?.('…');
+    this.chain = this.chain.then(() => req).then((t) => {
+      if (t) this.onFinal(t, [], t);
+      this.onInterim?.('');
+    });
+  }
+  stop() {
+    this.active = false;
+    clearInterval(this.timer);
+    if (this.mr) this._cut();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.ctx?.close().catch(() => {});
+  }
+  // ينتظر وصول آخر النصوص (قبل حساب نتيجة المقطع)
+  async flush() {
+    this.stop();
+    await new Promise((r) => setTimeout(r, 300));
+    await this.chain;
   }
 }
 

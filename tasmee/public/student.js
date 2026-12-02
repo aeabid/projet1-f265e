@@ -246,7 +246,7 @@ async function readView() {
         <b id="pnum" class="num"></b>
         <button class="btn ghost small" id="pnext">التالية ${ic('chevL', 18)}</button>
       </div>
-      <div id="rt"></div>
+      <div id="rt" class="reader"></div>
     </div>`;
   bindShell();
   const show = (p) => {
@@ -255,6 +255,11 @@ async function readView() {
     $('#rt').innerHTML = mushafPagesHtml(M, ids[0], ids[ids.length - 1]);
     $('#rt .mpage').hidden = false;
     $('#rt .mpage').classList.add('flip-fwd');
+    // الصفحة تملأ ما بقي من الشاشة فوق شريط التنقّل
+    const rt = $('#rt');
+    const bar = $('.tabbar')?.getBoundingClientRect().height || 70;
+    rt.style.height = `${Math.max(380, innerHeight - rt.getBoundingClientRect().top - bar - 14 + scrollY)}px`;
+    fitPage($('#rt .mpage'));
     $('#rp').value = page;
     $('#rs').value = M.ayahs[ids[0] - 1].sura;
     $('#pnum').textContent = `صفحة ${Quran.arNum(page)} من ${Quran.arNum(604)}`;
@@ -580,10 +585,23 @@ async function mainRecitation(from, to, label, hide) {
       <p class="muted small">لم يجزم المسمّع فيها: راجع الكلمة الصحيحة، والمشرف يحكم فيها.</p>
       <div class="list">${unsure.map((m) => `<div class="it"><span class="pill warn">للتأكّد</span><div class="grow"><span class="muted small">${esc(M.ref(m.ayah))}</span>
       <div><span class="q" style="color:var(--primary-ink)">${esc(m.expected || '')}</span>${m.heard ? ` <span class="muted small">— ${esc(m.heard)}</span>` : ''}</div></div></div>`).join('')}</div></div>` : ''}
-    <button class="btn accent block" id="again">مقطع جديد</button>
+    ${real.length ? `<button class="btn accent block" id="fix-now" style="margin-bottom:.6rem">${ic('target', 20)} أعد الآيات التي أخطأت فيها الآن</button>` : ''}
+    <button class="btn ${real.length ? 'ghost' : 'accent'} block" id="again">مقطع جديد</button>
     <button class="btn ghost block" id="leave" style="margin-top:.6rem">إنهاء الحصة</button></div>`;
   bindShell();
   $('#again').onclick = chooseSegment;
+  // 🔁 تصحيح فوري: يعيد مواضع خطئه الآن (تُحتسب إعادة اختبار في ذاكرته)، ثم يرجع إلى اختيار المقطع
+  $('#fix-now')?.addEventListener('click', () => {
+    const seen = new Set();
+    const tests = [];
+    for (const m of real) {
+      const k = `${m.ayah}:${m.word}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      tests.push({ kind: 'weak', ayah: m.ayah, word: m.word, expected: m.expected, count: 1 });
+    }
+    runTests(tests.slice(0, 10));
+  });
   $('#leave').onclick = leaveRoom;
 }
 
@@ -593,7 +611,9 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
   return new Promise((resolve) => {
     const M = S.M;
     const sess = Quran.createSession(M, from, to, { startWord });
-    const manual = !Listener.supported();
+    // محرّك الاستماع: Whisper (إن اختاره المشرف، أو إن لم يدعم المتصفح خدمة الصوت) أو خدمة المتصفح
+    const cloud = S.me.ai && CloudListener.supported() && (S.me.asr === 'cloud' || !Listener.supported());
+    const manual = !cloud && !Listener.supported();
     let hidden = hide;
     let started = null;
     let elapsed = 0;
@@ -608,21 +628,14 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
     room.innerHTML = `
       <div class="room-head">
         <button class="icon-btn" id="r-back" title="رجوع" aria-label="رجوع">${ic('back', 20)}</button>
-        <div class="info"><b>${esc(title || '')}</b><small>${esc(subtitle || '')} · قالون عن نافع</small></div>
+        <div class="info"><b id="r-sura">${esc(title || '')}</b><small id="r-where">${esc(subtitle || '')}</small></div>
         <span class="rec-time" id="r-time" hidden><i></i><span>00:00</span></span>
         <button class="icon-btn" id="r-eye" title="إظهار/إخفاء الآيات" aria-label="إظهار/إخفاء الآيات">${ic(hidden ? 'eyeOff' : 'eye', 20)}</button>
       </div>
-      <div class="mushaf"><div class="mushaf-in">
-        ${prompt ? `<div class="card test-card" style="margin-top:.6rem"><b>${esc(prompt)}</b>${cue ? `<div class="cue">${esc(cue)}</div>` : ''}</div>` : ''}
-        <div id="r-text" class="${hidden ? 'hide-text' : ''}">${mushafPagesHtml(M, from, to)}</div>
-      </div></div>
-      <div class="pagebar">
-        <button class="icon-btn" id="r-pprev" title="الصفحة السابقة" aria-label="الصفحة السابقة">${ic('chevR', 20)}</button>
-        <span id="r-pnum" class="num"></span>
-        <button class="icon-btn" id="r-pnext" title="الصفحة التالية" aria-label="الصفحة التالية">${ic('chevL', 20)}</button>
-      </div>
+      <div class="mushaf"><div id="r-text" class="${hidden ? 'hide-text' : ''}">${mushafPagesHtml(M, from, to)}</div></div>
       <div class="dock">
         <div class="alert-bar" id="r-alert" hidden></div>
+        ${prompt ? `<div class="cue-strip"><b>${esc(prompt)}</b>${cue ? `<span class="q">${esc(cue)}</span>` : ''}</div>` : ''}
         <div class="interim" id="r-interim">${manual ? 'متصفحك لا يدعم الاستماع الآلي: وضع التسميع الذاتي (اضغط ✓ لكل كلمة قرأتها، ✗ إن أخطأت)' : 'اضغط على الميكروفون وابدأ القراءة'}</div>
         <div class="dock-in">
           <div class="tools">
@@ -641,22 +654,33 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
     // الصفحات: تتبع موضع القراءة وحدها، ويمكن للطالب أن يقلّبها (فتتوقّف المتابعة حتى يواصل القراءة)
     let follow = true;
     const pg = pager($('#r-text', room), {
-      onChange: (p, manual, k, n) => {
-        $('#r-pnum', room).textContent = `صفحة ${Quran.arNum(p)}${n > 1 ? ` · ${Quran.arNum(k + 1)} من ${Quran.arNum(n)}` : ''}`;
-        $('#r-pprev', room).disabled = k === 0;
-        $('#r-pnext', room).disabled = k === n - 1;
+      onChange: (p, manual) => {
+        const el = $(`.mpage[data-page="${p}"]`, room);
+        $('#r-sura', room).textContent = `سورة ${el.dataset.sura}`;
+        $('#r-where', room).textContent = `صفحة ${Quran.arNum(p)} · الجزء ${Quran.arNum(el.dataset.juz)} · ${M.hizbLabel(Number(el.dataset.q))}`;
         if (manual) follow = false;
       },
     });
-    const pageOfWord = (i) => M.ayahs[sess.words[Math.min(i, sess.words.length - 1)].ayah - 1].page;
+    // صفحة الكلمة (الآية التي تبدأ في صفحة وتنتهي في الموالية: حرف السطر كبير)
+    const pageOfWord = (i) => {
+      const w = sess.words[Math.min(i, sess.words.length - 1)];
+      const a = M.ayahs[w.ayah - 1];
+      const ch = a.lines?.[w.index];
+      return ch && ch >= 'A' && ch <= 'Z' ? a.page + 1 : a.page;
+    };
     pg.showPage(pageOfWord(startWord));
-    $('#r-pprev', room).onclick = () => pg.prev();
-    $('#r-pnext', room).onclick = () => pg.next();
-    const ayEls = new Map($$('.ay', room).map((el) => [Number(el.dataset.ayah), el]));
+    // كلمات كل آية (لتظليل الآية الحالية)
+    const ayEls = new Map();
+    for (const el of $$('.w[data-i], .mk', room)) {
+      const id = Number(el.dataset.ayah);
+      if (!ayEls.has(id)) ayEls.set(id, []);
+      ayEls.get(id).push(el);
+    }
     // الكلمات قبل موضع البداية (اختبار خطأ سابق) تظهر خافتة
     for (let i = 0; i < startWord; i++) spans[i]?.classList.add('prev');
 
     let snap = sess.snapshot();
+    let lastErrCount = 0;
     const paint = (previewPos = null) => {
       snap = sess.snapshot();
       snap.state.forEach((st, i) => {
@@ -671,7 +695,11 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
       const unsure = new Set(sess.mistakes.filter((m) => m.kind === 'uncertain').map((m) => m.i));
       spans.forEach((el, i) => el.classList.toggle('unsure', unsure.has(i)));
       const cur = sess.words[Math.min(snap.pos, sess.words.length - 1)]?.ayah;
-      ayEls.forEach((el, id) => el.classList.toggle('cur', id === cur && started !== null));
+      ayEls.forEach((els, id) => els.forEach((el) => el.classList.toggle('cur', id === cur && started !== null)));
+      // خطأ جديد: اهتزاز خفيف (الهاتف) — التصحيح يظهر في موضعه من الصفحة
+      const nReal = sess.mistakes.filter((m) => m.kind !== 'uncertain').length;
+      if (nReal > lastErrCount) navigator.vibrate?.(120);
+      lastErrCount = nReal;
       const n = sess.mistakes.filter((m) => m.kind !== 'uncertain').length;
       $('#r-cnt', room).textContent = n;
       $('#r-cnt', room).hidden = !n;
@@ -693,12 +721,6 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
         const p = pageOfWord(snap.pos);
         if (p !== pg.pageOf(pg.index)) pg.showPage(p);
       }
-      const next = spans[snap.pos];
-      if (next && started !== null && follow) {
-        const box = $('.mushaf', room);
-        const r = next.getBoundingClientRect();
-        if (r.top > box.clientHeight * 0.6 || r.top < 80) next.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }
       $('#r-finish', room).hidden = !snap.state.some(Boolean);
       if (started !== null && (snap.done || (stopWhen && stopWhen(snap)))) setTimeout(() => finish(), snap.done ? 900 : 600);
     };
@@ -711,7 +733,8 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
     const begin = async () => {
       if (started !== null) return pause();
       if (!manual) {
-        listener = new Listener({
+        if (!log.length) log.push({ s: 0, t: `[المحرّك: ${cloud ? 'Whisper (Cloudflare)' : 'خدمة المتصفح'}]`, a: [] });
+        listener = new (cloud ? CloudListener : Listener)({
           onFinal: (t, alts, raw) => {
             // «ما سمعه النظام»: يُحفظ مع المقطع ليراجعه المشرف (ولتحسين المسمّع)
             if (log.length < 400) log.push({ s: Math.round((Date.now() - (started || Date.now())) / 100) / 10 + elapsed, t: raw || t, a: alts.slice(0, 4) });
@@ -720,6 +743,7 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
             paint();
           },
           onInterim: (t) => {
+            if (cloud) return ($('#r-interim', room).textContent = t ? 'أحلّل قراءتك…' : 'أستمع إليك… اقرأ بصوت واضح');
             paint(t ? sess.preview(t) : null);
           },
           onError: (m) => {
@@ -757,7 +781,11 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
     const finish = async () => {
       if (finished) return;
       finished = true;
-      listener?.stop();
+      // Whisper: ننتظر نصّ آخر قطعة قبل حساب النتيجة
+      if (listener?.flush) {
+        $('#r-interim', room).textContent = 'أحلّل آخر ما قرأت…';
+        await listener.flush();
+      } else listener?.stop();
       if (started !== null) elapsed += (Date.now() - started) / 1000;
       clearInterval(tick);
       const audio = recorder ? await recorder.stop() : null;

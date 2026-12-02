@@ -87,6 +87,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
     tests_weak: 5,
     tests_similar: 2,
     tests_random: 2,
+    asr_engine: 'browser',
     ...((await one(`SELECT value FROM settings WHERE key = 'tasmee'`))?.value || {}),
   });
 
@@ -252,6 +253,8 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
       badges,
       tests: { weak: settings.tests_weak, similar: settings.tests_similar, random: settings.tests_random },
       save_audio: !!settings.save_audio && !!audio,
+      asr: settings.asr_engine === 'cloud' && env.AI ? 'cloud' : 'browser',
+      ai: !!env.AI,
     };
   });
 
@@ -436,6 +439,23 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
       await notice(s.id, 'repeat', `خطأ متكرّر عند ${s.full_name}`, `${refLabel(m.ayah)} — «${m.expected || ''}» (${MISTAKE_KINDS[m.kind]}) تكرّر ${REPEAT_ALERT} مرات`);
     }
     return [201, { id: rec.id, score, errors: real.length }];
+  });
+
+  // 🎧 Whisper (Cloudflare Workers AI): مقطع صوتي قصير (حتى ~15 ثانية) ← نصّ. يعمل فقط والغرفة مفتوحة
+  route('POST', '/api/tasmee/me/asr', null, async ({ request, body }) => {
+    const s = await studentOf(request);
+    await settle();
+    if (!(await roomForSaving(s.id))) throw new HttpError(403, 'الغرفة مغلقة');
+    if (!env.AI) throw new HttpError(503, 'محرّك Whisper غير مفعّل على الخادم');
+    const b64 = String(body.audio || '').replace(/^data:[^,]*,/, '');
+    if (!/^[A-Za-z0-9+/=]+$/.test(b64) || b64.length < 200 || b64.length > 3_000_000) throw bad('مقطع صوتي غير صالح');
+    try {
+      const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: b64, language: 'ar', task: 'transcribe' });
+      return { text: String(r?.text || '').trim() };
+    } catch (e) {
+      console.error('asr', e?.message);
+      throw new HttpError(502, 'تعذّر تحليل الصوت، أعد المحاولة');
+    }
   });
 
   route('GET', '/api/tasmee/me/mistakes', null, async ({ request }) => {
@@ -962,7 +982,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
     const st = await getSetting();
     const old = await all(`DELETE FROM quran_audio WHERE created_at < now() - make_interval(days => $1) RETURNING r2_key`, [Number(st.audio_days) || 30]);
     if (old.length && audio) waitUntil(audio.delete(old.map((o) => o.r2_key)));
-    return { settings: st, audio_storage: !!audio, trial: cfg.trial, max_students: Number.isFinite(cfg.maxStudents) ? cfg.maxStudents : null };
+    return { settings: st, ai_available: !!env.AI, audio_storage: !!audio, trial: cfg.trial, max_students: Number.isFinite(cfg.maxStudents) ? cfg.maxStudents : null };
   });
   route('PUT', '/api/tasmee/settings', 'admin', async ({ user, body }) => {
     const st = {
@@ -974,6 +994,8 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
       tests_weak: int(body.tests_weak ?? 5, 'عدد أسئلة الأخطاء السابقة', 0, 20),
       tests_similar: int(body.tests_similar ?? 2, 'عدد أسئلة المتشابهات', 0, 10),
       tests_random: int(body.tests_random ?? 2, 'عدد الأسئلة العشوائية', 0, 10),
+      // محرّك الاستماع: browser (خدمة المتصفح) أو cloud (Whisper على Cloudflare Workers AI)
+      asr_engine: body.asr_engine === 'cloud' ? 'cloud' : 'browser',
     };
     await pool.query(`INSERT INTO settings (key, value) VALUES ('tasmee', $1) ON CONFLICT (key) DO UPDATE SET value = $1`, [JSON.stringify(st)]);
     return { settings: st };

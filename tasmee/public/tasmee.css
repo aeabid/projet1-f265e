@@ -347,3 +347,49 @@ dialog h3 { font-size: 1.2rem; }
 .pagebar .icon-btn:disabled { opacity: .3; }
 .flip-x .ico { transform: scaleX(-1); }
 .mushaf-in { padding-top: 46px; }
+
+/* =========================================================
+   صفحة المصحف كاملة (كالمصحف المطبوع): 15 سطرًا تملأ الشاشة، دون أي كتابة فوقها
+   ========================================================= */
+.room { height: 100dvh; }
+.room-head { padding: .45rem 10px; gap: .5rem; }
+.room-head .info { text-align: start; }
+.room-head .info b { font-size: 1.05rem; }
+.room-head .info small { font-size: .78rem; }
+.room .mushaf { flex: 1; min-height: 0; overflow: hidden; background: var(--mushaf); border-inline-start: 0; }
+.room #r-text { height: 100%; }
+.mpage { height: 100%; margin: 0; padding: 6px 12px 4px; border: 0; border-radius: 0; box-shadow: none; background: var(--mushaf);
+  border-inline-end: 5px double color-mix(in srgb, var(--text) 35%, transparent); }
+.mpage-body { height: 100%; display: flex; flex-direction: column; font-family: 'Qaloon', 'Amiri', serif; color: var(--text); }
+.opening .mpage-body { justify-content: center; }
+.ln { height: var(--lh, 6.6%); flex: none; display: flex; align-items: center; justify-content: space-between; white-space: nowrap; line-height: 1; }
+.ln.txt > * { flex: none; }
+.measure .ln.txt { justify-content: flex-start; gap: .3em; width: max-content; }
+.ln.head, .ln.basm { justify-content: center; }
+.sura-frame { display: inline-block; padding: .12em 2.2em; border: 1.5px solid var(--gold); border-radius: 999px; background: var(--gold-soft); font-size: .92em; box-shadow: inset 0 0 0 3px var(--mushaf), inset 0 0 0 4px color-mix(in srgb, var(--gold) 50%, transparent); }
+.ln.basm span { font-size: .95em; }
+.mpage .w { padding: 0 .02em; border-radius: 5px; transition: color .2s, background .2s; }
+.mpage .mk { font-family: 'Qaloon', serif; color: var(--text-2); padding: 0 .05em; }
+.mpage .rub { color: var(--gold); margin-inline-end: .1em; }
+.mpage .w.out, .mpage .mk.out { opacity: .32; }
+.mpage .w.cur, .mpage .mk.cur { background: color-mix(in srgb, var(--primary-soft) 85%, transparent); }
+.mpage .w.ok { color: var(--text); }
+.mpage .w.bad { color: var(--danger); background: var(--danger-soft); }
+.mpage .w.corr { color: var(--warn); }
+.mpage .w.rev { color: var(--warn); background: var(--warn-soft); }
+.mpage .w.unsure { color: var(--warn) !important; text-decoration: underline dotted var(--warn); text-underline-offset: .3em; }
+.mpage .w.next { box-shadow: inset 0 -.12em 0 var(--primary-2); }
+.mpage .w.prev { color: var(--primary-ink) !important; opacity: .65; }
+/* إخفاء الآيات: تظهر علامات الآيات وحدها، والكلمة عند قراءتها */
+.hide-text .w:not(.out):not(.ok):not(.bad):not(.rev):not(.corr):not(.unsure):not(.prev) { color: transparent; background-image: linear-gradient(transparent 78%, var(--mushaf-line) 78%, var(--mushaf-line) 86%, transparent 86%); }
+/* شريط الأدوات تحت الصفحة (لا فوقها) */
+.room .dock { position: relative; inset: auto; background: var(--bg); border-top: 1px solid var(--line); padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+.room .dock .alert-bar { position: absolute; bottom: calc(100% + 8px); inset-inline: 12px; margin: 0; }
+.room .interim { min-height: 0; margin-bottom: 4px; font-size: .82rem; }
+.room .interim:empty { display: none; }
+.room .fab { width: 70px; height: 70px; }
+.cue-strip { max-width: 760px; margin: 0 auto 6px; padding: .45rem .8rem; border-radius: 12px; background: var(--gold-soft); font-size: .88rem; display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.cue-strip .q { font-size: 1.15rem; }
+/* تبويب المصحف */
+.reader { height: calc(100dvh - 340px); min-height: 380px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.reader .mpage { height: 100%; }

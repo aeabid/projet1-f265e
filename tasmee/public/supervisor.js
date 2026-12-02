@@ -511,7 +511,7 @@ const Supervisor = (() => {
   }
 
   async function settingsPage() {
-    const { settings: s, audio_storage: r2, trial, max_students: max } = await api('GET', '/api/tasmee/settings');
+    const { settings: s, audio_storage: r2, trial, max_students: max, ai_available: aiOk } = await api('GET', '/api/tasmee/settings');
     const admin = !!st.who.admin;
     const sups = admin ? (await api('GET', '/api/supervisors')).supervisors : [];
     $('#app').innerHTML = `${shell('settings')}
@@ -530,6 +530,12 @@ const Supervisor = (() => {
       <div class="grid3"><div><label>الأخطاء السابقة (حتى)</label><input name="tests_weak" type="number" min="0" max="20" value="${s.tests_weak}"></div>
         <div><label>المتشابهات</label><input name="tests_similar" type="number" min="0" max="10" value="${s.tests_similar}"></div>
         <div><label>أسئلة عشوائية</label><input name="tests_random" type="number" min="0" max="10" value="${s.tests_random}"></div></div>
+      <h3 style="margin-top:1.4rem">محرّك الاستماع</h3>
+      <select name="asr_engine">
+        <option value="browser" ${s.asr_engine !== 'cloud' ? 'selected' : ''}>خدمة المتصفح (Google في Chrome، Apple في Safari) — فوري، مجاني</option>
+        <option value="cloud" ${s.asr_engine === 'cloud' ? 'selected' : ''} ${aiOk ? '' : 'disabled'}>Whisper على خادمنا (Cloudflare) — تجريبي، بعد كل وقفة</option>
+      </select>
+      <p class="muted small">جرّبوا المحرّكين على نفس القرّاء، وقارنوا «ما سمعه النظام» في ملفّ الطالب، ثم اعتمدوا الأدقّ.${aiOk ? '' : ' (Whisper غير مفعّل على الخادم.)'}</p>
       <h3 style="margin-top:1.4rem">تسجيلات الصوت والخصوصية</h3>
       <label class="check" style="color:var(--text)"><input type="checkbox" name="save_audio" style="width:auto" ${s.save_audio ? 'checked' : ''} ${r2 ? '' : 'disabled'}> حفظ تسجيل صوت كل مقطع (للمشرف فقط)</label>
       ${r2 ? '' : '<p class="small" style="color:var(--warn)">مخزن التسجيلات (Cloudflare R2) غير مربوط بعد: انظر README.</p>'}
@@ -544,7 +550,7 @@ const Supervisor = (() => {
         await api('PUT', '/api/tasmee/settings', {
           center_name: f.center_name.value, supervisor_phone: f.supervisor_phone.value, supervisor_email: f.supervisor_email.value,
           tests_weak: Number(f.tests_weak.value), tests_similar: Number(f.tests_similar.value), tests_random: Number(f.tests_random.value),
-          save_audio: f.save_audio.checked, audio_days: Number(f.audio_days.value),
+          save_audio: f.save_audio.checked, audio_days: Number(f.audio_days.value), asr_engine: f.asr_engine.value,
         });
         toast('حُفظت الإعدادات');
       } catch (err) {
