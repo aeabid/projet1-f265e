@@ -23,7 +23,13 @@
 
 1. **Neon:** أنشئ مشروعًا (المنطقة الأقرب: Frankfurt)، ويُستحسن فرع باسم `trial`. انسخ رابط الاتصال (`postgresql://…?sslmode=require`).
 2. **الجداول:** تُنشأ وحدها عند أوّل طلب على الموقع (أو يدويًا: `DATABASE_URL="postgresql://…" npm run db:migrate`).
-3. **Cloudflare:**
+3. **Cloudflare — من اللوحة (دون حاسوب، الطريقة المعتمدة):**
+   - Workers & Pages ← Create application ← Import a repository ← هذا المستودع.
+   - Settings ← Build: **Root directory** = `tasmee`، **Production branch** = فرع العمل.
+   - Settings ← Variables and Secrets: سرّان `DATABASE_URL` (رابط Neon) و`ADMIN_PASSWORD`.
+   - كل تحديث يصل إلى الفرع يُبنى ويُنشر وحده.
+
+   **أو من الحاسوب:**
    ```bash
    npx wrangler login
    npx wrangler secret put DATABASE_URL      # رابط Neon
