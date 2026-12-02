@@ -22,11 +22,7 @@
 ## النشر (النسخة التجريبية)
 
 1. **Neon:** أنشئ مشروعًا (المنطقة الأقرب: Frankfurt)، ويُستحسن فرع باسم `trial`. انسخ رابط الاتصال (`postgresql://…?sslmode=require`).
-2. **الجداول:**
-   ```bash
-   cd tasmee && npm install
-   DATABASE_URL="postgresql://…" npm run db:migrate
-   ```
+2. **الجداول:** تُنشأ وحدها عند أوّل طلب على الموقع (أو يدويًا: `DATABASE_URL="postgresql://…" npm run db:migrate`).
 3. **Cloudflare:**
    ```bash
    npx wrangler login

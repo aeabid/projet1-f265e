@@ -2,6 +2,7 @@
 // handle(request, { pool, env }) — pool: أي كائن له query(sql, params) → { rows } (Neon Pool، pg، أو PGlite في الاختبارات)
 import { hashPassword, verifyPassword, randomToken, sha256, DEFAULT_ITERATIONS } from './security.js';
 import { registerTasmee } from './routes.js';
+import { MIGRATIONS } from './migrations.js';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -137,10 +138,22 @@ route('PUT', '/api/supervisors/:id', 'admin', async ({ pool, params, body, sup, 
 });
 
 
-// أول تشغيل: حساب «admin» من المتغيّر السرّي ADMIN_PASSWORD (مرّة واحدة لكل نسخة من الخادم)
+// تطبيق الجداول الناقصة (مرّة لكل نسخة من الخادم؛ كل ملف يُطبَّق مرّة واحدة في عمر القاعدة)
+export async function migrate(pool) {
+  await pool.query('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+  const done = new Set((await pool.query('SELECT name FROM schema_migrations')).rows.map((r) => r.name));
+  for (const m of MIGRATIONS) {
+    if (done.has(m.name)) continue;
+    await pool.query(m.sql);
+    await pool.query('INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING', [m.name]);
+  }
+}
+
+// أول تشغيل: الجداول، ثم حساب «admin» من المتغيّر السرّي ADMIN_PASSWORD
 let bootstrapped = false;
 async function bootstrap(pool, env, cfg) {
   if (bootstrapped) return;
+  await migrate(pool);
   const has = (await pool.query('SELECT 1 FROM supervisors LIMIT 1')).rows.length;
   if (!has && env.ADMIN_PASSWORD) {
     await pool.query(

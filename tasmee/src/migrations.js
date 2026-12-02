@@ -1,4 +1,9 @@
--- 📖 المسمّع الذكي — قاعدة البيانات (Neon / PostgreSQL)
+// جداول القاعدة (مصدرها الوحيد): تُطبَّق وحدها عند أوّل طلب على Neon، وبـ npm run db:migrate، وفي PGlite محليًا
+// لا تعدّل ملفًا طُبّق سابقًا: أضف عنصرًا جديدًا في آخر القائمة
+export const MIGRATIONS = [
+  {
+    name: '001_init.sql',
+    sql: `-- 📖 المسمّع الذكي — قاعدة البيانات (Neon / PostgreSQL)
 -- تُطبَّق بـ: npm run db:migrate (انظر README)
 
 -- المشرفون: admin (يدير المشرفين والإعدادات) أو supervisor
@@ -200,3 +205,6 @@ CREATE TABLE IF NOT EXISTS quran_audio (
   r2_key TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+`,
+  },
+];
