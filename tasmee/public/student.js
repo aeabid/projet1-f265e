@@ -284,6 +284,7 @@ async function runTests(tests) {
   const results = { weak: [], similar: [], random: [] };
   const mistakes = { weak: [], similar: [], random: [] };
   const time = { weak: 0, similar: 0, random: 0 };
+  const logs = { weak: [], similar: [], random: [] };
   for (let k = 0; k < tests.length; k++) {
     if (S.closed) break;
     const t = tests[k];
@@ -319,6 +320,7 @@ async function runTests(tests) {
     else passed = r.result.errors === 0 && !r.gaveUp && r.done;
     results[t.kind].push({ kind: t.kind, ayah: t.ayah, word: t.kind === 'weak' ? t.word : 0, passed });
     mistakes[t.kind].push(...r.result.mistakes);
+    logs[t.kind].push({ s: 0, t: `— ${M.ref(t.ayah)} —`, a: [] }, ...(r.transcript || []));
     time[t.kind] += r.seconds;
     await testFeedback(t, passed, r);
   }
@@ -335,6 +337,7 @@ async function runTests(tests) {
       words_total: 0,
       mistakes: mistakes[kind].filter((m) => m.ayah >= Math.min(...ids) && m.ayah <= Math.min(...ids) + 700),
       tests: results[kind],
+      transcript: logs[kind].slice(0, 400),
     }).catch((e) => toast(e.message));
   }
   if (S.closed) return roomClosed();
@@ -477,7 +480,7 @@ async function mainRecitation(from, to, label, hide) {
       saved = await api('POST', '/api/tasmee/me/recitations', {
         kind: 'main', from_ayah: from, to_ayah: lastRead, label: label && lastRead === to ? label : null,
         duration_s: Math.round(r.seconds), ayahs_read: res.ayahs_read, words_total: res.words_total,
-        repeats: res.repeats, repeat_map: res.repeat_map, mistakes: res.mistakes, audio: r.audio || undefined,
+        repeats: res.repeats, repeat_map: res.repeat_map, mistakes: res.mistakes, audio: r.audio || undefined, transcript: r.transcript,
       });
       S.me.last_main = { to_ayah: lastRead };
     } catch (e) {
@@ -486,6 +489,7 @@ async function mainRecitation(from, to, label, hide) {
   }
   if (S.closed) return roomClosed();
   const real = res.mistakes.filter((m) => m.kind !== 'uncertain');
+  const unsure = res.mistakes.filter((m) => m.kind === 'uncertain');
   $('#app').innerHTML = `${studentShell('home')}<div class="wrap">
     <div class="card test-card"><div style="font-size:2.4rem">${!real.length ? '🌟' : real.length <= 2 ? '👍' : '💪'}</div>
       <h2>${esc(label || M.ref(from))}</h2>
@@ -495,11 +499,15 @@ async function mainRecitation(from, to, label, hide) {
         <div class="stat plain"><div class="v num">${saved?.score ?? (res.words_total ? Math.max(0, Math.round(100 * (1 - real.length / res.words_total))) : '—')}%</div><div class="l">الإتقان</div></div>
         <div class="stat plain"><div class="v num">${res.repeats}</div><div class="l">إعادة</div></div>
       </div>
-      <p class="muted small">المدة ${fmtDuration(r.seconds)}${res.mistakes.length > real.length ? ` · ${res.mistakes.length - real.length} موضع أُحيل إلى المشرف للمراجعة` : ''}</p>
+      <p class="muted small">المدة ${fmtDuration(r.seconds)}</p>
     </div>
     ${real.length ? `<div class="card"><h3>الأخطاء والتصحيح</h3><div class="list">${real.map((m) => `<div class="it"><span class="pill red">${esc(KIND_AR[m.kind])}</span><div class="grow"><span class="muted small">${esc(M.ref(m.ayah))}</span>
       <div><span class="q" style="color:var(--accent-dark)">${esc(m.expected || '')}</span>${m.heard && m.kind === 'wrong' ? ` <span class="muted small">— سُمع: ${esc(m.heard)}</span>` : ''}</div></div></div>`).join('')}</div>
       <p class="muted small">هذه المواضع حُفظت في ذاكرتك، وسيختبرك المسمّع فيها في الحصة القادمة.</p></div>` : ''}
+    ${unsure.length ? `<div class="card" style="border-color:var(--warn)"><h3>مواضع للتأكّد (لم تُحسب عليك)</h3>
+      <p class="muted small">لم يجزم المسمّع فيها: راجع الكلمة الصحيحة، والمشرف يحكم فيها.</p>
+      <div class="list">${unsure.map((m) => `<div class="it"><span class="pill warn">للتأكّد</span><div class="grow"><span class="muted small">${esc(M.ref(m.ayah))}</span>
+      <div><span class="q" style="color:var(--accent-dark)">${esc(m.expected || '')}</span>${m.heard ? ` <span class="muted small">— ${esc(m.heard)}</span>` : ''}</div></div></div>`).join('')}</div></div>` : ''}
     <button class="btn accent block" id="again">مقطع جديد</button>
     <button class="btn ghost block" id="leave" style="margin-top:.6rem">إنهاء الحصة</button></div>`;
   bindShell();
@@ -522,6 +530,7 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
     let gaveUp = false;
     let listener = null;
     let recorder = null;
+    const log = [];
     const room = document.createElement('div');
     room.className = 'room';
     room.innerHTML = `
@@ -582,7 +591,7 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
         al.hidden = false;
         al.className = 'alert-bar';
         al.innerHTML = `<div class="row between"><b>${snap.awaiting.kind === 'skip' ? '⚠️ أسقطت كلمة' : '⚠️ خطأ'}</b><span class="muted small">${esc(M.ref(w.ayah))}</span></div>
-          <div>الصواب: <span class="right">${esc(snap.awaiting.kind === 'skip' ? sess.words.slice(snap.awaiting.at, snap.pos - 1).map((x) => x.text).join(' ') || w.text : w.text)}</span></div>
+          <div>الصواب: <span class="right">${esc(snap.awaiting.kind === 'skip' ? sess.words.slice(snap.awaiting.at, (snap.awaiting.end ?? snap.awaiting.at) + 1).map((x) => x.text).join(' ') : w.text)}</span></div>
           <div class="row" style="margin-top:.4rem"><span class="muted small" style="flex:1">${snap.awaiting.kind === 'skip' ? 'تابع القراءة، أو أعد الآية.' : 'أعد القراءة من هذه الكلمة.'}</span>
           <button class="btn ghost small" id="r-cont">متابعة</button><button class="btn ghost small" id="r-disp">قرأتها صحيحة</button></div>`;
         $('#r-cont', room).onclick = () => (sess.skipAhead(), paint());
@@ -607,8 +616,10 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
       if (started !== null) return pause();
       if (!manual) {
         listener = new Listener({
-          onFinal: (t) => {
-            sess.feed(t);
+          onFinal: (t, alts, raw) => {
+            // «ما سمعه النظام»: يُحفظ مع المقطع ليراجعه المشرف (ولتحسين المسمّع)
+            if (log.length < 400) log.push({ s: Math.round((Date.now() - (started || Date.now())) / 100) / 10 + elapsed, t: raw || t, a: alts.slice(0, 4) });
+            sess.feed(t, alts);
             $('#r-interim', room).textContent = t;
             paint();
           },
@@ -658,9 +669,10 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
       room.remove();
       document.body.style.overflow = '';
       S.onClosed = null;
+      sess.finish();
       const s = sess.snapshot();
       if (!s.state.some(Boolean) && !gaveUp) return resolve(null);
-      resolve({ result: sess.result(), raw: sess.mistakes, state: s.state, words: sess.words, seconds: elapsed, reached: s.pos, done: s.done, gaveUp, audio });
+      resolve({ transcript: log, result: sess.result(), raw: sess.mistakes, state: s.state, words: sess.words, seconds: elapsed, reached: s.pos, done: s.done, gaveUp, audio });
     };
     S.onClosed = () => {
       toast('أغلق المشرف الغرفة', 4000);
@@ -702,7 +714,7 @@ function recite({ from, to, startWord = 0, title, subtitle, prompt, cue, hide = 
     if (manual) {
       $('#r-ok', room).onclick = () => {
         if (started === null) begin();
-        sess.feed(sess.words[sess.pos]?.norm || '');
+        sess.confirm();
         paint();
       };
       $('#r-bad', room).onclick = () => {

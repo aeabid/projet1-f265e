@@ -207,4 +207,9 @@ CREATE TABLE IF NOT EXISTS quran_audio (
 );
 `,
   },
+  {
+    name: '002_transcript.sql',
+    // «ما سمعه النظام»: النص الخام من محرّك الصوت مع كل مقطع (لمراجعة المشرف ولتحسين المسمّع)
+    sql: `ALTER TABLE quran_recitations ADD COLUMN IF NOT EXISTS transcript JSONB;`,
+  },
 ];

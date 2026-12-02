@@ -163,19 +163,20 @@ class Listener {
     rec.lang = this.lang;
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
-    let last = '';
+    // بدائل المحرّك: إن ظهرت الكلمة الصحيحة في أحدها فلا نحكم بخطأ
+    rec.maxAlternatives = 5;
     let done = 0;
     rec.onresult = (e) => {
       let interim = '';
       for (let i = Math.max(e.resultIndex, done); i < e.results.length; i++) {
-        const t = e.results[i][0].transcript.trim();
-        if (e.results[i].isFinal) {
+        const r = e.results[i];
+        const t = r[0].transcript.trim();
+        if (r.isFinal) {
           done = i + 1;
-          // أندرويد: النتيجة النهائية قد تحمل كل ما سبق
-          const fresh = last && t.startsWith(last) ? t.slice(last.length).trim() : t;
-          last = t;
-          if (fresh) this.onFinal(fresh);
+          const alts = [];
+          for (let k = 1; k < r.length; k++) alts.push(r[k].transcript.trim());
+          const fresh = this._fresh(t);
+          if (fresh) this.onFinal(fresh, alts, t);
         } else interim += ' ' + t;
       }
       this.onInterim?.(interim.trim());
@@ -194,6 +195,21 @@ class Listener {
     try {
       rec.start();
     } catch {}
+  }
+  // أندرويد: النتيجة النهائية قد تعيد كل ما سبق أو جزءًا منه. نحذف من بدايتها أطول جزء يطابق آخر ما سُمع.
+  _fresh(t) {
+    const toks = t.split(/\s+/).filter(Boolean);
+    const hist = (this.history ||= []);
+    let k = Math.min(toks.length, hist.length);
+    for (; k > 0; k--) {
+      let same = true;
+      for (let x = 0; x < k && same; x++) same = hist[hist.length - k + x] === toks[x];
+      if (same) break;
+    }
+    const fresh = toks.slice(k);
+    hist.push(...fresh);
+    if (hist.length > 60) hist.splice(0, hist.length - 60);
+    return fresh.join(' ');
   }
   stop() {
     this.active = false;

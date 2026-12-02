@@ -331,15 +331,21 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
       word: int(t?.word ?? 0, 'رقم الكلمة', 0, 500),
       passed: !!t?.passed,
     }));
+    // «ما سمعه النظام»: [{ s: الثانية، t: النص، a: البدائل }]
+    const transcript = (Array.isArray(body.transcript) ? body.transcript : []).slice(0, 400).map((x) => ({
+      s: Number.isFinite(Number(x?.s)) ? Math.round(Number(x.s) * 10) / 10 : 0,
+      t: String(x?.t ?? '').slice(0, 300),
+      a: (Array.isArray(x?.a) ? x.a : []).slice(0, 4).map((y) => String(y ?? '').slice(0, 300)),
+    }));
     const real = mistakes.filter((m) => m.kind !== 'uncertain');
     const score = words ? Math.max(0, Math.round(100 * (1 - real.length / words))) : null;
     const label = text(body.label, { max: 120, name: 'العنوان' }) || rangeLabel(from, to);
     const rec = await one(
       `INSERT INTO quran_recitations (student_id, appointment_id, kind, from_ayah, to_ayah, label, started_at, ended_at, duration_s,
-         ayahs_read, words_total, errors, repeats, score, repeat_map, tests, needs_review)
-       VALUES ($1, $2, $3, $4, $5, $6, now() - make_interval(secs => $7), now(), $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+         ayahs_read, words_total, errors, repeats, score, repeat_map, tests, needs_review, transcript)
+       VALUES ($1, $2, $3, $4, $5, $6, now() - make_interval(secs => $7), now(), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
       [s.id, room.id, kind, from, to, label, duration, ayahsRead, words, real.length, repeats, score,
-        JSON.stringify(repeatMap), JSON.stringify(tests), mistakes.some((m) => m.kind === 'uncertain')]
+        JSON.stringify(repeatMap), JSON.stringify(tests), mistakes.some((m) => m.kind === 'uncertain'), transcript.length ? JSON.stringify(transcript) : null]
     );
     const repeated = [];
     for (const m of mistakes) {
@@ -511,7 +517,7 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
     if (!s) throw new HttpError(404, 'الطالب غير موجود');
     const recitations = await all(
       `SELECT id, kind, label, from_ayah, to_ayah, started_at, duration_s, ayahs_read, words_total, errors, repeats, score, repeat_map, tests,
-         needs_review, reviewed_at, (SELECT id FROM quran_audio q WHERE q.recitation_id = r.id LIMIT 1) AS audio_id
+         needs_review, reviewed_at, (transcript IS NOT NULL) AS has_transcript, (SELECT id FROM quran_audio q WHERE q.recitation_id = r.id LIMIT 1) AS audio_id
        FROM quran_recitations r WHERE student_id = $1 ORDER BY started_at DESC LIMIT 200`,
       [s.id]
     );
@@ -552,6 +558,18 @@ export function registerTasmee({ route, one, all, pool, HttpError, text, cfg, au
       wird,
       badges,
     };
+  });
+
+  // «ما سمعه النظام» لمقطع: النص الخام + الأخطاء كما حكم بها المسمّع
+  route('GET', '/api/tasmee/recitations/:id/transcript', 'sup', async ({ params }) => {
+    const r = await one(
+      `SELECT r.id, r.kind, r.label, r.from_ayah, r.to_ayah, r.started_at, r.transcript, s.full_name FROM quran_recitations r
+       JOIN quran_students s ON s.id = r.student_id WHERE r.id = $1`,
+      [params.id]
+    );
+    if (!r) throw new HttpError(404, 'غير موجود');
+    const mistakes = await all('SELECT ayah, word, kind, expected, heard, dismissed FROM quran_mistakes WHERE recitation_id = $1 ORDER BY id', [r.id]);
+    return { recitation: r, mistakes };
   });
 
   // المشرف يحكم في موضع لم يجزم به النظام، أو يلغي خطأ سجّله النظام خطأً

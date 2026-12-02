@@ -153,7 +153,7 @@ h1, h2, h3 { margin: 0 0 .5rem; font-weight: 700; }
 .qtext .w.bad { color: var(--danger); background: var(--danger-soft); }
 .qtext .w.corr { color: var(--warn); }
 .qtext .w.rev { color: var(--warn); background: var(--warn-soft); }
-.qtext .w.unsure { text-decoration: underline dotted var(--warn); }
+.qtext .w.unsure { color: var(--warn) !important; text-decoration: underline dotted var(--warn); }
 .qtext .w.next { box-shadow: inset 0 -3px 0 var(--accent); }
 .qtext .w.prev { color: var(--accent-dark) !important; opacity: .7; }
 

@@ -295,7 +295,7 @@ const Supervisor = (() => {
       <div class="card"><h3>الحصص والمقاطع</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>التاريخ</th><th>النوع</th><th>المقطع</th><th>المدة</th><th>آيات</th><th>أخطاء</th><th>إعادات</th><th>الإتقان</th><th></th></tr></thead><tbody>
         ${d.recitations.map((r) => `<tr><td class="small">${fmtDate(r.started_at)}</td><td>${esc(REC_KIND_AR[r.kind])}</td><td>${esc(r.label)}${r.tests?.length ? ` <span class="pill gray">${r.tests.filter((t) => t.passed).length}/${r.tests.length}</span>` : ''}</td>
           <td>${fmtDuration(r.duration_s)}</td><td>${r.ayahs_read}</td><td>${r.errors}</td><td>${r.repeats}${Object.keys(r.repeat_map || {}).length ? ` <span class="muted small" title="${Object.entries(r.repeat_map).map(([a, n]) => `${M.ref(Number(a))}: ${n}`).join('، ')}">ⓘ</span>` : ''}</td>
-          <td>${r.score ?? '—'}%</td><td>${r.audio_id ? `<audio controls preload="none" src="/api/tasmee/audio/${r.audio_id}" style="height:32px;max-width:180px"></audio>` : ''}${r.needs_review ? '<span class="pill warn">للمراجعة</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">لا حصص بعد.</td></tr>'}</tbody></table></div></div>
+          <td>${r.score ?? '—'}%</td><td>${r.has_transcript ? `<button class="btn ghost small" data-tr="${r.id}">🎧 ما سمعه</button> ` : ''}${r.audio_id ? `<audio controls preload="none" src="/api/tasmee/audio/${r.audio_id}" style="height:32px;max-width:180px"></audio>` : ''}${r.needs_review ? '<span class="pill warn">للمراجعة</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">لا حصص بعد.</td></tr>'}</tbody></table></div></div>
       <div class="card"><h3>كل الأخطاء المسجّلة</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>التاريخ</th><th>الموضع</th><th>الصواب</th><th>سُمع</th><th>النوع</th><th></th></tr></thead><tbody>
         ${d.mistakes.filter((m) => m.kind !== 'uncertain').slice(0, 150).map((m) => `<tr style="${m.dismissed ? 'opacity:.45;text-decoration:line-through' : ''}"><td class="small">${fmtDate(m.created_at)}</td><td>${esc(M.ref(m.ayah))}</td><td class="q">${esc(m.expected || '')}</td><td class="small">${esc(m.heard || '—')}</td><td>${esc(KIND_AR[m.kind])}</td>
           <td class="no-print">${m.dismissed ? '' : `<button class="btn ghost small" data-mk="dismiss" data-id="${m.id}" title="النظام أخطأ: الطالب قرأ صحيحًا">إلغاء</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">—</td></tr>'}</tbody></table></div></div>
@@ -308,6 +308,27 @@ const Supervisor = (() => {
     $('#appt').onclick = () => appointmentForm(id, () => studentPage(id));
     $('#rep').onclick = () => (st.reportStudent = id);
     bindAppt(() => studentPage(id));
+    // «ما سمعه النظام»: النص المنتظر، وما التقطه محرّك الصوت سطرًا سطرًا، وحكم المسمّع — مع زرّ نسخ لإرساله للتحسين
+    $$('[data-tr]').forEach((b) => (b.onclick = async () => {
+      const { recitation: r, mistakes } = await api('GET', `/api/tasmee/recitations/${b.dataset.tr}/transcript`);
+      const expected = [];
+      for (let a = r.from_ayah; a <= r.to_ayah && a - r.from_ayah < 60; a++) expected.push(`${M.ref(a)}: ${M.ayahs[a - 1].words.join(' ')}`);
+      const lines = (r.transcript || []).map((x) => `[${x.s}ث] ${x.t}${x.a?.length ? `  ⟵ بدائل: ${x.a.join(' | ')}` : ''}`);
+      const judged = mistakes.map((m) => `${M.ref(m.ayah)} ك${m.word + 1}: ${KIND_AR[m.kind] || m.kind} — «${m.expected || ''}»${m.heard ? ` سُمع «${m.heard}»` : ''}${m.dismissed ? ' (ألغاه المشرف)' : ''}`);
+      const textOut = [`المسمّع الذكي — ${r.full_name} — ${REC_KIND_AR[r.kind]}: ${r.label} — ${fmtDate(r.started_at)}`, '', '— النص المنتظر —', ...expected, '', '— ما سمعه النظام —', ...lines, '', '— حكم المسمّع —', ...(judged.length ? judged : ['لا أخطاء'])].join('\n');
+      dialog({
+        title: '🎧 ما سمعه النظام',
+        body: `<p class="muted small">انسخه وأرسله لتحسين دقّة المسمّع إن رأيت خطأً في الحكم.</p>
+          <pre style="white-space:pre-wrap;font-family:inherit;font-size:.85rem;background:var(--soft);padding:.8rem;border-radius:12px;max-height:50vh;overflow:auto" dir="rtl">${esc(textOut)}</pre>`,
+        ok: 'نسخ',
+        cancel: 'إغلاق',
+        onOk: async () => {
+          await navigator.clipboard?.writeText(textOut);
+          toast('نُسخ');
+          return false;
+        },
+      });
+    }));
     $$('[data-mk]').forEach((b) => (b.onclick = async () => {
       await api('PATCH', `/api/tasmee/mistakes/${b.dataset.id}`, { action: b.dataset.mk });
       studentPage(id);

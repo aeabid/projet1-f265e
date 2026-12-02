@@ -82,6 +82,7 @@ test('matching engine: correct reading, substitution, skipped words, order, repe
   // تقديم وتأخير
   s = Q.createSession(M, ...M.range.sura(108));
   s.feed('إنا الكوثر أعطيناك');
+  s.finish(); // آخر الكلمات تُحسم عند نهاية المقطع
   assert.deepStrictEqual(plain(s.result().mistakes.map((m) => m.kind)), ['order']);
   // الصلوة/الصلاة، يأيها/يا أيها
   const salat = M.ayahs.find((a) => a.sura === 2 && a.words.map(Q.normalize).join(' ').startsWith('الذين يومنون بالغيب')).id;
