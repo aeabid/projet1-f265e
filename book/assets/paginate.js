@@ -23,7 +23,7 @@
     const last = c.lastElementChild;
     if (!last) return;
     const free = c.clientHeight - (last.offsetTop + last.offsetHeight) - 4 * MM;
-    if (free < 32 * MM) return;
+    if (free < 24 * MM) return;
     const n = document.createElement('div');
     n.className = 'notes';
     n.style.height = Math.min(free, 120 * MM) + 'px';
@@ -56,6 +56,8 @@
           moved.unshift(prev);
           prev = prev.previousElementSibling;
         }
+        moved.forEach((m) => m.remove());
+        addNotes(content);
         content = newPage(el);
         moved.forEach((m) => content.appendChild(m));
         if (overflows(content) && content.children.length === 1) info.overflow.push(el.dataset.run + ' :: ' + b.textContent.slice(0, 60));

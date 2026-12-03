@@ -6,7 +6,7 @@
 *{box-sizing:border-box}
 html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @page{size:A4;margin:0}
-body{margin:0;background:#cfc8dc;font-family:Tajawal,sans-serif;color:var(--ink);font-size:11.6pt;line-height:1.85}
+body{margin:0;background:#cfc8dc;font-family:'Readex Pro',Tajawal,sans-serif;color:var(--ink);font-size:11.6pt;line-height:1.85}
 b,strong{font-weight:800}
 p{margin:0 0 1.2mm}
 #src{width:210mm}
@@ -296,3 +296,22 @@ table.ws td.on{background:var(--y)}
 .stp{flex:1;background:var(--pll);border-radius:12px;padding:1.6mm 2.5mm;display:flex;gap:2mm;align-items:flex-start;font-size:10.2pt;line-height:1.6}
 .sn{background:var(--c);color:#fff;border-radius:50%;width:6.5mm;height:6.5mm;display:inline-flex;align-items:center;justify-content:center;font-weight:900;flex:none;font-size:10pt}
 .sa{align-self:center;color:var(--pink);font-style:normal;font-weight:900;font-size:14pt}
+
+/* Tajawal للعناوين (هويّة الكتاب)، و Readex Pro للنّصّ المشكول */
+h1,h2,h3,.pt,.bar,.exh,.bh,.mm-root,.t2-root,.tab,.cv-pill,.chip,.lnum,.toc-h,.foot,.corh,.lvl,.steps-t,.rh,.pagetitle,.secpill,.cv-foot,.bc-logo{font-family:Tajawal,'Readex Pro',sans-serif}
+body{font-size:11pt}
+/* فروعٌ داخل بطاقة الشّجرة */
+.subs{display:flex;flex-direction:column;gap:1.2mm;padding:1.5mm 2mm 2mm}
+.sub{background:color-mix(in srgb,var(--bc) 8%,#fff);border-radius:9px;padding:.8mm 2mm;text-align:center}
+.sub b{display:block;color:var(--bc);font-size:9.8pt;line-height:1.5}
+.sub .bx{padding:.5mm 0 0;justify-content:center}
+.t2-kids .br::after{content:"";position:absolute;top:-1.4mm;left:50%;margin-left:-1.6mm;border:1.6mm solid transparent;border-top-color:var(--y);border-bottom:0}
+.t2-kids{align-items:start}
+.pw b.big2{font-size:22pt}
+/* التّنوين */
+.tanwin{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm}
+.tw{background:var(--pll);border-radius:14px;padding:2mm;text-align:center;border-bottom:4px solid var(--c)}
+.tw b{display:block;font-size:26pt;color:var(--pd);line-height:1.9}
+.tw .tn{display:block;color:var(--pink);font-weight:700;font-size:10.5pt}
+.tw .say{display:inline-block;margin-top:1mm;background:#fff;border-radius:8px;padding:0 3mm;font-size:10pt;color:var(--c);font-weight:700}
+.tw .mk{display:block;font-size:34pt;color:var(--pink);line-height:1.5;font-weight:700}

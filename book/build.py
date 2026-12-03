@@ -88,10 +88,13 @@ def _ic(name):
 def _items(lines):
     out = []
     for l in lines:
-        if l.startswith("-"):
+        if l.startswith("--") and out:
+            t, _, ex = l[2:].partition("|")
+            out[-1][4].append((t.strip(), ex.strip()))
+        elif l.startswith("-"):
             f = [x.strip() for x in l[1:].split("|")]
             f += [""] * (4 - len(f))
-            out.append(f)
+            out.append(f[:4] + [[]])
     return out
 
 
@@ -103,8 +106,10 @@ def _chips(ex):
 
 def _branch(f, i):
     title, key, ex, icon = f[:4]
+    subs = f[4] if len(f) > 4 else []
+    sub_html = ('<div class="subs">' + "".join(f'<div class="sub"><b>{rich(t)}</b>{_chips(e)}</div>' for t, e in subs) + "</div>") if subs else ""
     return (f'<div class="br" style="--bc:{PALETTE[i % len(PALETTE)]}"><div class="bh">{_ic(icon)}<span>{rich(title)}</span></div>'
-            + (f'<div class="bk">{rich(key)}</div>' if key else "") + _chips(ex) + "</div>")
+            + (f'<div class="bk">{rich(key)}</div>' if key else "") + _chips(ex) + sub_html + "</div>")
 
 
 def macro(block):
