@@ -26,9 +26,9 @@
     if (f.classList.contains('cor')) return 'cor';
     return '';
   };
-  const isKeep = (b) => b && b.innerHTML.includes('<!--keep-->');
   const isBreak = (b) => b.innerHTML.includes('<!--pagebreak-->');
 
+  const isKeep = (b) => b && (b.innerHTML.includes('<!--keep-->') || (b.firstElementChild && b.firstElementChild.matches('h3.bar')));
   // توزيع الفراغ المتبقّي : أوّلًا على مساحات الكتابة، ثمّ بين الكتل
   function fill(c) {
     const last = c.lastElementChild;
@@ -42,10 +42,11 @@
       if (overflows(c)) grow.forEach((g) => (g.style.height = g.getBoundingClientRect().height - per + 'px'));
       free = c.clientHeight - (last.offsetTop + last.offsetHeight) - 1;
     }
-    const kids = Array.from(c.children);
-    if (free > 2 && kids.length > 1) {
-      const gap = free / (kids.length - 1);
-      kids.slice(0, -1).forEach((k) => (k.style.marginBottom = parseFloat(getComputedStyle(k).marginBottom) + gap + 'px'));
+    const kids = Array.from(c.children).slice(0, -1).filter((k) => !isKeep(k) && !k.querySelector('.lhead'));
+    const targets = kids.length ? kids : Array.from(c.children).slice(0, -1);
+    if (free > 2 && targets.length) {
+      const gap = free / targets.length;
+      targets.forEach((k) => (k.style.marginBottom = parseFloat(getComputedStyle(k).marginBottom) + gap + 'px'));
     }
   }
 

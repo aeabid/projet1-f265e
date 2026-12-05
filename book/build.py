@@ -78,7 +78,9 @@ def rich(s):
     return s
 
 
-PALETTE = ["#1f6fd1", "#e3177a", "#0f9a63", "#ee7d12", "#7a3fc4", "#0e9aa7"]
+PALETTE = ["#f2a516", "#e3177a", "#1f5fae", "#7a4bb8"]
+ROWCOL = {"pink": "#e3177a", "blue": "#1f5fae", "purple": "#7a4bb8", "orange": "#f2a516"}
+WORDCOL = ["#e3177a", "#1f5fae", "#7a4bb8", "#f2a516"]
 
 
 def _ic(name):
@@ -161,6 +163,17 @@ def macro(block):
         parts = [p.strip() for p in arg.split("|")]
         src = parts.pop() if len(parts) % 2 else ""
         return '<div class="poem">' + "".join(f"<span>{p}</span>" for p in parts) + (f"<small>{src}</small>" if src else "") + "</div>"
+    if name == "row":
+        title, _, col = arg.partition("|")
+        col = ROWCOL.get(col.strip() or "pink", col.strip())
+        words = []
+        for l in lines:
+            words += [w.strip() for w in re.split(r"\s+·\s+", l) if w.strip()]
+        cells = []
+        for j, w in enumerate(words):
+            word, _, cap = w.partition("=")
+            cells.append(f'<div class="wr-i"><b style="color:{WORDCOL[j % len(WORDCOL)]}">{rich(word.strip())}</b>' + (f"<small>{rich(cap.strip())}</small>" if cap.strip() else "") + "</div>")
+        return f'<div class="wrow" style="--rc:{col}"><span class="wr-t">{rich(title.strip())}</span><div class="wr-w">{"".join(cells)}</div></div>'
     if name == "line":
         return f'<div class="ex-line">{rich(arg)}</div>'
     raise SystemExit(f"unknown macro @{name}")

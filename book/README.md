@@ -40,6 +40,7 @@ goals: هدف ; هدف ; هدف
 @tree الجذر | عنوان فرعيّ                  ← شجرة من الأعلى إلى الأسفل (نفس صيغة الفروع)
 @parse كلمة=وظيفة ; كلمة=وظيفة             ← تحليلُ جملة بألوان
 @steps العنوان  ثمّ  - خطوة                 ← خطواتٌ بأسهم
+@row العنوان | pink/blue/purple/orange  ثمّ  كلمة=تعليق · كلمة   ← صفّ كلمات ملوّنة في إطار منقّط
 @remember نصّ قصير  ·  @ayah الآية | المصدر  ·  @poem شطر | شطر | المصدر
 ```
 الأيقونات : person, cat, leaf, box, home, clock, bolt, link, question, eye, star, pen, book, pointer, plus, check, cross, music, mirror, heart, sun, moon, tree, hand, group, one, two, up, down, flat, root, feather, chain, flag, tag.

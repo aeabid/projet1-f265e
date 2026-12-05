@@ -314,3 +314,28 @@ body{font-size:11pt}
 .tw .tn{display:block;color:var(--pink);font-weight:700;font-size:10.5pt}
 .tw .say{display:inline-block;margin-top:1mm;background:#fff;border-radius:8px;padding:0 3mm;font-size:10pt;color:var(--c);font-weight:700}
 .tw .mk{display:block;font-size:34pt;color:var(--pink);line-height:1.5;font-weight:700}
+
+/* ═════════ الهويّة الجديدة : بنفسجي · أصفر · وردي · أزرق ═════════ */
+:root{--p:#7a4bb8;--pd:#4a2a8c;--y:#f2a516;--pink:#e3177a;--blue:#1f5fae}
+/* عنوانٌ مرقّم بشارة صفراء وخطّ منقّط */
+.bar,.bar.c{background:none;color:var(--ink);padding:0;font-size:13pt;gap:3mm}
+.bar .n{width:10mm;height:9mm;border-radius:3mm 3mm 3mm 3mm;background:var(--y);color:#fff;font-size:13pt;box-shadow:0 2.5px 0 #c98608;flex:none}
+.bar::after{content:"";flex:1;border-bottom:2px dotted #c9bce3;margin-inline-start:2mm;align-self:center}
+/* صفّ الكلمات الملوّنة */
+.wrow{position:relative;border:2px dashed color-mix(in srgb,var(--rc) 55%,#fff);border-radius:16px;padding:6mm 4mm 3mm;margin-top:4mm}
+.wr-t{position:absolute;top:-4.2mm;left:50%;transform:translateX(-50%);background:var(--rc);color:#fff;font-family:Tajawal;font-weight:900;font-size:12pt;border-radius:7px;padding:.4mm 8mm;white-space:nowrap;box-shadow:0 0 0 2px #fff}
+.wr-w{display:flex;justify-content:space-around;flex-wrap:wrap;gap:2mm 4mm}
+.wr-i{text-align:center;min-width:16mm}
+.wr-i b{display:block;font-size:19pt;line-height:1.8;font-weight:700}
+.wr-i small{display:block;font-size:8.6pt;color:var(--muted);line-height:1.3}
+/* الخرائط بالألوان الجديدة */
+.br{border-style:dashed}
+.t2-root,.mm-root span{background:var(--p);color:#fff;box-shadow:0 0 0 2.2mm #ece4f8}
+.t2-root{outline:2px dashed rgba(255,255,255,.7);outline-offset:-5px;box-shadow:none}
+.t2-root small,.mm-root small{color:#f3eaff}
+.t2-root::after,.t2-kids::before,.t2-kids .br::before,.mm-col.r::before,.mm-col.l::before,.mm-col.r .br::after,.mm-col.l .br::after,.mm-root::before{background:var(--p)}
+.t2-kids .br::after{border-top-color:var(--p)}
+.remember{border-color:var(--y)}
+.remember .rh{color:var(--pd)}
+.card,.goals,.tip{border:2px dashed #ddd2f0}
+.note{border:2px dashed var(--y);border-right-width:2px}
