@@ -425,3 +425,34 @@ table.t td{border-left-color:#c9b8ea}
 table.ptab td{padding:.8mm 2mm}
 table.ptab td.pr{font-weight:800;color:var(--ink)}
 table.ptab td .k{display:block;line-height:1.6}
+
+/* ═════════ خلفيّة بيضاء + ألوان الكتاب المرجعيّ ═════════ */
+:root{--p:#6c42a4;--pd:#4f2e86;--rp:#6c42a4;--rpl:#efe8f8;--y:#f7ac22;--pink:#ea0a6c;--blue:#304ea8;--sky:#3d9ad6;--lav:#9c7ec0;--line:#cbbbe6;--pl:#efe8f8;--pll:#f7f3fc}
+.lhead{background:var(--rpl);border-radius:16px;padding:2mm 8mm 2.5mm;width:fit-content;margin:0 auto}
+.lhead h1{color:var(--rp)}
+.lnum{background:#fff;color:var(--pink)}
+.pt{color:var(--rp)}
+.pt .pti{background:var(--rp)}
+.pt::after{background:linear-gradient(to left,var(--line),transparent)}
+.bar .n{background:var(--y);box-shadow:0 2.5px 0 #c98608}
+.exh,.corh{background:var(--rp)}
+.lvl.l1{background:#e3f1fb;color:#2a7cb8}
+.lvl.l2{background:#fdf0d6;color:#b67500}
+.lvl.l3{background:#fde3ef;color:var(--pink)}
+.lvl.l4{background:var(--y);color:#fff}
+.tip{background:#eef5fc;border-color:#cfe3f5}
+.tip b{color:var(--blue)}
+.note{background:#fff7e6}
+.mi,.tile{background:var(--pll)}
+.mcol.b .mi{background:#e9f3fb}
+.tile{color:var(--rp)}
+.lt{background:var(--y);color:#fff}
+table.ws td.on{background:var(--y);color:#fff}
+.k{color:var(--pink)}.kb{color:var(--blue)}.kp{color:var(--rp)}.kg{color:var(--sky)}
+.a{color:var(--pink)}
+.ok{color:#2a7cb8}
+.hl{background:#fdf0d6;color:var(--rp)}
+
+.corgrid{column-count:2;column-gap:5mm;margin-bottom:3.2mm}
+.corgrid > .blk{break-inside:avoid;display:inline-block;width:100%;margin-bottom:3mm}
+.corgrid .corb{font-size:10pt}

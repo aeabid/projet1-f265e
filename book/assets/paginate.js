@@ -30,15 +30,56 @@
   const isBreak = (b) => b.innerHTML.includes('<!--pagebreak-->');
 
   const isKeep = (b) => b && (b.innerHTML.includes('<!--keep-->') || (b.firstElementChild && b.firstElementChild.matches('h3.bar')));
+  const usedOf = (c) => { const l = c.lastElementChild; return l ? (l.offsetTop + l.offsetHeight) / c.clientHeight : 0; };
+  // صفحةٌ أخيرةٌ شبهُ فارغة : ننقلُ إليها كتلًا من الصّفحة السّابقة حتّى تتوازن الصّفحتان
+  function balance(list) {
+    if (list.length < 2) return;
+    const tail = list[list.length - 1], prev = list[list.length - 2];
+    for (let guard = 0; guard < 40 && usedOf(tail) < 0.5 && usedOf(prev) > usedOf(tail); guard++) {
+      const pl = prev.lastElementChild;
+      if (!pl || (prev.children.length < 2 && !(pl.classList.contains('corgrid') && pl.children.length > 1))) break;
+      let undo;
+      if (pl.classList.contains('corgrid')) {
+        const item = pl.lastElementChild;
+        let tg = tail.firstElementChild;
+        if (!tg || !tg.classList.contains('corgrid')) { tg = document.createElement('div'); tg.className = 'corgrid'; tail.insertBefore(tg, tail.firstChild); }
+        tg.insertBefore(item, tg.firstChild);
+        const plGone = !pl.children.length;
+        if (plGone) pl.remove();
+        undo = () => { if (plGone) prev.appendChild(pl); pl.appendChild(item); if (!tg.children.length) tg.remove(); };
+      } else {
+        if (isKeep(pl)) break;
+        tail.insertBefore(pl, tail.firstChild);
+        const extra = [];
+        while (isKeep(prev.lastElementChild) && prev.children.length > 1) { extra.push(prev.lastElementChild); tail.insertBefore(prev.lastElementChild, tail.firstChild); }
+        undo = () => { extra.reverse().forEach((x) => prev.appendChild(x)); prev.appendChild(pl); };
+      }
+      if (overflows(tail) || usedOf(tail) > usedOf(prev) + 0.15) { undo(); break; }
+    }
+    fill(prev);
+  }
+
   // توزيع الفراغ المتبقّي : أوّلًا على مساحات الكتابة، ثمّ بين الكتل
   function fill(c) {
     const last = c.lastElementChild;
     if (!last) return;
+    // إصلاحٌ في عمودين لا يملأ الصّفحة : نجعله عمودًا واحدًا
+    const grid = c.querySelector('.corgrid:last-child');
+    if (grid) {
+      grid.style.columns = 'auto'; grid.style.columnCount = 'auto';
+      if (overflows(c)) { grid.style.columns = ''; grid.style.columnCount = ''; }
+      else {
+        const items = Array.from(grid.children);
+        const fr = c.clientHeight - (last.offsetTop + last.offsetHeight) - 1;
+        if (fr > 2 && items.length > 1) items.slice(0, -1).forEach((k) => (k.style.marginBottom = parseFloat(getComputedStyle(k).marginBottom) + fr * 0.94 / (items.length - 1) + 'px'));
+        if (overflows(c)) items.forEach((k) => (k.style.marginBottom = ''));
+      }
+    }
     let free = c.clientHeight - (last.offsetTop + last.offsetHeight) - 1;
     if (free < 2) return;
     const grow = Array.from(c.querySelectorAll('.wline, table.cls td, table.fillt tr, table.blank td, .ord .wline'));
     if (grow.length) {
-      const per = Math.min(free / grow.length, 25 * MM);
+      const per = Math.min(free * 0.97 / grow.length, 70 * MM);
       grow.forEach((g) => (g.style.height = g.getBoundingClientRect().height + per + 'px'));
       if (overflows(c)) grow.forEach((g) => (g.style.height = g.getBoundingClientRect().height - per + 'px'));
       free = c.clientHeight - (last.offsetTop + last.offsetHeight) - 1;
@@ -46,7 +87,7 @@
     const kids = Array.from(c.children).slice(0, -1).filter((k) => !isKeep(k) && !k.querySelector('.lhead'));
     const targets = kids.length ? kids : Array.from(c.children).slice(0, -1);
     if (free > 2 && targets.length) {
-      const gap = free / targets.length;
+      const gap = free * 0.97 / targets.length;
       targets.forEach((k) => (k.style.marginBottom = parseFloat(getComputedStyle(k).marginBottom) + gap + 'px'));
     }
   }
@@ -58,7 +99,7 @@
       continue;
     }
     const q = Array.from(el.children);
-    curGroup = q.length && q[0].classList.contains('p') ? 'p' : 'w';
+    curGroup = 'w';
     const pagesOfChapter = [];
     let content = newPage(el);
     pagesOfChapter.push(content);
@@ -84,7 +125,7 @@
           cors.forEach((x) => (x.querySelector('.exn').textContent = order[x.firstElementChild.dataset.n]));
         }
       }
-      const g = b.classList.contains('p') ? 'p' : 'w';
+      const g = 'w';
       if (g !== curGroup) {
         curGroup = g;
         const last = content.lastElementChild;
@@ -96,8 +137,22 @@
         } else if (content.children.length) closePage();
         else content.closest('.page').classList.toggle('pp', g === 'p');
       }
-      content.appendChild(b);
+      // الإصلاح في عمودين
+      let host = content;
+      if (kind(b) === 'cor') {
+        let grid = content.lastElementChild;
+        if (!grid || !grid.classList.contains('corgrid')) {
+          grid = document.createElement('div');
+          grid.className = 'corgrid';
+          content.appendChild(grid);
+        }
+        host = grid;
+      }
+      host.appendChild(b);
       if (!overflows(content)) { q.shift(); continue; }
+      if (host !== content && host.children.length === 1 && content.children.length > 1) {
+        host.remove();
+      }
       if (content.children.length === 1) {
         info.overflow.push(el.dataset.run + ' :: ' + b.textContent.slice(0, 60));
         q.shift();
@@ -111,13 +166,16 @@
       if (k) {
         for (let i = 1; i < Math.min(q.length, 8); i++) {
           if (kind(q[i]) !== k) continue;
-          content.appendChild(q[i]);
+          const tgt = (k === 'cor' && content.lastElementChild && content.lastElementChild.classList.contains('corgrid')) ? content.lastElementChild : content;
+          tgt.appendChild(q[i]);
           if (overflows(content)) q[i].remove();
           else { q.splice(i, 1); i--; }
         }
       }
       closePage();
     }
+    balance(pagesOfChapter);
+    fill(content);
   }
   src.remove();
 
