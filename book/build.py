@@ -437,13 +437,13 @@ def render_lesson(L):
                 ex, cor = EX_TYPES[typ](lines, o, rnd)
             intro = f'<p class="intro">{rich(o["intro"])}</p>' if "intro" in o else ""
             lv = '<span class="lvl l4">✦ تحدٍّ</span>' if is_ch else f'<span class="lvl {LEVELS[lvl][0]}">{LEVELS[lvl][1]}</span>'
-            flow.append(f'<div class="ex ex-{typ}"><div class="exh"><span class="exn">{exn}</span><span class="ext">{rich(instr)}</span>{lv}</div>'
+            flow.append(f'<div class="ex ex-{typ}{" chal" if is_ch else ""}" data-n="{exn}"><div class="exh"><span class="exn">{exn}</span><span class="ext">{rich(instr)}</span>{lv}</div>'
                         f'<div class="exb">{intro}{ex}</div></div>')
-            cors.append(f'<div class="cor"><div class="corh"><span class="exn">{exn}</span>{rich(instr)}</div><div class="corb">{cor}</div></div>')
+            cors.append(f'<div class="cor" data-n="{exn}"><div class="corh"><span class="exn">{exn}</span>{rich(instr)}</div><div class="corb">{cor}</div></div>')
         elif kind == "tip":
             flow.append(f'<div class="tip"><div class="owlmini">{OWL}</div><div><b>{rest or "نصيحةُ فيدو"}</b><p>{rich(body.strip())}</p></div></div>')
     if cors:
-        flow.append('<!--pagebreak-->' + part_title("correction", f' <span class="ptx">تمارين الدّرس : {L["title"]}</span>'))
+        flow.append('<!--pagebreak--><!--keep-->' + part_title("correction", f' <span class="ptx">تمارين الدّرس : {L["title"]}</span>'))
         flow.extend(cors)
     return flow
 

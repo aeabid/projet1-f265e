@@ -1,9 +1,10 @@
-// ترقيم الكتاب : توزيع الكتل على صفحات A4 ثابتة، ثمّ الأرقام والفهرس.
+// ترقيم الكتاب : توزيع الكتل على صفحات A4 ثابتة دون فراغات، ثمّ الأرقام والفهرس.
 (async function () {
   await document.fonts.ready;
   const src = document.getElementById('src');
   const book = document.getElementById('book');
   const info = { pages: 0, readingCover: 0, overflow: [] };
+  const MM = 96 / 25.4;
 
   function newPage(ch) {
     const p = document.createElement('div');
@@ -18,51 +19,90 @@
     return p.querySelector('.content');
   }
   const overflows = (c) => c.scrollHeight > c.clientHeight + 1;
-  const MM = 96 / 25.4;
-  function addNotes(c) {
+  const kind = (b) => {
+    const f = b.firstElementChild;
+    if (!f) return '';
+    if (f.classList.contains('ex') && !f.classList.contains('chal')) return 'ex';
+    if (f.classList.contains('cor')) return 'cor';
+    return '';
+  };
+  const isKeep = (b) => b && b.innerHTML.includes('<!--keep-->');
+  const isBreak = (b) => b.innerHTML.includes('<!--pagebreak-->');
+
+  // توزيع الفراغ المتبقّي : أوّلًا على مساحات الكتابة، ثمّ بين الكتل
+  function fill(c) {
     const last = c.lastElementChild;
     if (!last) return;
-    const free = c.clientHeight - (last.offsetTop + last.offsetHeight) - 4 * MM;
-    if (free < 24 * MM) return;
-    const n = document.createElement('div');
-    n.className = 'notes';
-    n.style.height = Math.min(free, 120 * MM) + 'px';
-    c.appendChild(n);
+    let free = c.clientHeight - (last.offsetTop + last.offsetHeight) - 1;
+    if (free < 2) return;
+    const grow = Array.from(c.querySelectorAll('.wline, table.cls td, table.fillt tr, table.blank td, .ord .wline'));
+    if (grow.length) {
+      const per = Math.min(free / grow.length, 25 * MM);
+      grow.forEach((g) => (g.style.height = g.getBoundingClientRect().height + per + 'px'));
+      if (overflows(c)) grow.forEach((g) => (g.style.height = g.getBoundingClientRect().height - per + 'px'));
+      free = c.clientHeight - (last.offsetTop + last.offsetHeight) - 1;
+    }
+    const kids = Array.from(c.children);
+    if (free > 2 && kids.length > 1) {
+      const gap = free / (kids.length - 1);
+      kids.slice(0, -1).forEach((k) => (k.style.marginBottom = parseFloat(getComputedStyle(k).marginBottom) + gap + 'px'));
+    }
   }
 
-  const items = Array.from(src.children);
-  for (const el of items) {
+  for (const el of Array.from(src.children)) {
     if (el.classList.contains('cover-page')) {
       el.classList.add('page');
       book.appendChild(el);
       continue;
     }
-    const blocks = Array.from(el.children);
+    const q = Array.from(el.children);
+    const pagesOfChapter = [];
     let content = newPage(el);
-    for (let i = 0; i < blocks.length; i++) {
-      const b = blocks[i];
-      if (b.innerHTML.includes('<!--pagebreak-->') && content.children.length) { addNotes(content); content = newPage(el); }
-      content.appendChild(b);
-      if (overflows(content)) {
-        if (content.children.length === 1) {
-          info.overflow.push(el.dataset.run + ' :: ' + b.textContent.slice(0, 60));
-          continue;
+    pagesOfChapter.push(content);
+    const closePage = () => { fill(content); content = newPage(el); pagesOfChapter.push(content); };
+    let renumbered = false;
+
+    while (q.length) {
+      const b = q[0];
+      if (isBreak(b) && !renumbered) {
+        // إعادة ترقيم التّمارين حسب ترتيبها الجديد، وترتيب الإصلاح وفقه
+        renumbered = true;
+        const order = {};
+        let n = 0;
+        pagesOfChapter.forEach((c) => c.querySelectorAll('.ex').forEach((ex) => {
+          n += 1; order[ex.dataset.n] = n; ex.querySelector('.exn').textContent = n;
+        }));
+        const cors = q.filter((x) => kind(x) === 'cor');
+        cors.sort((a, z) => order[a.firstElementChild.dataset.n] - order[z.firstElementChild.dataset.n]);
+        const start = q.findIndex((x) => kind(x) === 'cor');
+        if (start >= 0) {
+          let k = 0;
+          for (let i = start; i < q.length; i++) if (kind(q[i]) === 'cor') q[i] = cors[k++];
+          cors.forEach((x) => (x.querySelector('.exn').textContent = order[x.firstElementChild.dataset.n]));
         }
-        const moved = [b];
-        // العنوان لا يبقى وحده في أسفل الصّفحة
-        let prev = b.previousElementSibling;
-        while (prev && prev.innerHTML.includes('<!--keep-->') && content.children.length > moved.length + 1) {
-          moved.unshift(prev);
-          prev = prev.previousElementSibling;
-        }
-        moved.forEach((m) => m.remove());
-        addNotes(content);
-        content = newPage(el);
-        moved.forEach((m) => content.appendChild(m));
-        if (overflows(content) && content.children.length === 1) info.overflow.push(el.dataset.run + ' :: ' + b.textContent.slice(0, 60));
       }
+      content.appendChild(b);
+      if (!overflows(content)) { q.shift(); continue; }
+      if (content.children.length === 1) {
+        info.overflow.push(el.dataset.run + ' :: ' + b.textContent.slice(0, 60));
+        q.shift();
+        continue;
+      }
+      b.remove();
+      // عنوانٌ في أسفل الصّفحة يرحلُ مع ما بعده
+      while (isKeep(content.lastElementChild) && content.children.length > 1) q.unshift(content.lastElementChild), content.lastElementChild.remove();
+      // ملءُ الفراغ بتمرينٍ لاحقٍ يتّسعُ له المكان
+      const k = kind(q[0]);
+      if (k) {
+        for (let i = 1; i < Math.min(q.length, 8); i++) {
+          if (kind(q[i]) !== k) continue;
+          content.appendChild(q[i]);
+          if (overflows(content)) q[i].remove();
+          else { q.splice(i, 1); i--; }
+        }
+      }
+      closePage();
     }
-    if (el.dataset.sec !== 'front') addNotes(content);
   }
   src.remove();
 
