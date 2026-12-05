@@ -339,3 +339,51 @@ body{font-size:11pt}
 .remember .rh{color:var(--pd)}
 .card,.goals,.tip{border:2px dashed #ddd2f0}
 .note{border:2px dashed var(--y);border-right-width:2px}
+
+/* ═════════ تصميم الكتاب المرجعيّ ═════════ */
+:root{--rp:#6c3fb5;--rpl:#ece6f8;--cream:#fdecc8}
+/* اللّسان أعلى اليمين */
+.tab{left:auto;right:12mm;background:var(--cream);color:var(--pink);border-radius:0 0 8mm 8mm;min-width:15mm;padding:2.5mm 3mm 2.5mm}
+.tab small{color:var(--rp);font-size:9pt}
+.tab b{color:var(--pink)}
+.foot{justify-content:center}
+.foot .pn{position:static;transform:none;color:var(--rp);font-size:12pt}
+/* صفحات القاعدة : خلفيّة بنفسجيّة ولوحات بيضاء */
+.page.pp{background:var(--rp)}
+.page.pp .deco{background:#fff;opacity:.12}
+.page.pp .tab{background:var(--cream)}
+.page.pp .foot .pn{color:#fff}
+.page.pp .blk{background:#fff;border-radius:18px;padding:3mm 4mm}
+.page.pp .blk:has(> .pt),.page.pp .blk:has(> .lhead),.page.pp .blk:has(> h3.bar){background:none;padding:0}
+.page.pp .pt{color:#fff}
+.page.pp .pt .pti{background:#fff;color:var(--rp)}
+.page.pp .pt::after{background:linear-gradient(to left,rgba(255,255,255,.5),transparent)}
+.page.pp h3.bar{color:#fff}
+.page.pp h3.bar::after{border-bottom-color:rgba(255,255,255,.5)}
+.page.pp .lhead{background:var(--rpl);border-radius:16px;padding:2mm 6mm 2.5mm;width:fit-content;margin:0 auto;box-shadow:0 0 0 1.5mm rgba(255,255,255,.25)}
+.page.pp .lhead h1{color:var(--rp)}
+.page.pp .lnum{background:#fff}
+.page.pp .tip,.page.pp .remember,.page.pp .card{border-color:#e3d9f5}
+/* صفحات التّمارين والإصلاح : عنوانٌ في الوسط */
+.blk.w > .pt{justify-content:center;color:var(--rp);font-size:22pt}
+.blk.w > .pt::after{display:none}
+.blk.w > .pt .pti{background:none;color:var(--y);width:11mm;height:11mm}
+.blk.w > .pt-correction{color:var(--pink)}
+/* رأس التّمرين : شريطٌ بنفسجيّ «التّمرين 1 :» */
+.exh{background:var(--rp);border-radius:4px;padding:1mm 3mm;font-size:10.5pt;box-shadow:none}
+.exl{color:#fff;white-space:nowrap}
+.exh .exn,.corh .exn{background:none;color:inherit;width:auto;height:auto;font-size:inherit;display:inline}
+.corh{background:var(--rp);color:#fff;border-radius:4px}
+.cor{border:none;border-radius:0}
+.corb{padding:1.5mm 1mm}
+/* الجداول */
+table.t{border-color:#a78bd8;border-radius:14px}
+table.t th{background:var(--rpl);color:var(--rp);border-color:#a78bd8}
+table.t td{border-left-color:#c9b8ea}
+/* غلاف الدّرس */
+.lcover{background:var(--rp)}
+.lcover .cv-pill{background:var(--cream);color:var(--pink)}
+.cv-num{font-family:Tajawal;font-weight:900;font-size:44pt;color:#fff;margin-top:8mm;line-height:1.2}
+.lcover h1{font-size:44pt;margin-top:2mm}
+.lcover .cv-sub{opacity:.85}
+.lcover .cv-goals{margin-top:14mm;transform:scale(.9)}

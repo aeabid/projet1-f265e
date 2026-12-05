@@ -6,15 +6,16 @@
   const info = { pages: 0, readingCover: 0, overflow: [] };
   const MM = 96 / 25.4;
 
+  let curGroup = 'w';
   function newPage(ch) {
     const p = document.createElement('div');
-    p.className = 'page flowpage';
+    p.className = 'page flowpage' + (curGroup === 'p' ? ' pp' : '');
     p.dataset.sec = ch.dataset.sec;
     const num = ch.dataset.num ? `<b>${ch.dataset.num}</b>` : '';
     p.innerHTML = `<div class="deco d1"></div><div class="deco d2"></div>
       <div class="tab"><small>${ch.dataset.tab}</small>${num}</div>
       <div class="content"></div>
-      <div class="foot"><img src="assets/logo-color.png" alt=""><span class="pn"></span><span class="run">${ch.dataset.run}</span></div>`;
+      <div class="foot"><span class="pn"></span></div>`;
     book.appendChild(p);
     return p.querySelector('.content');
   }
@@ -57,6 +58,7 @@
       continue;
     }
     const q = Array.from(el.children);
+    curGroup = q.length && q[0].classList.contains('p') ? 'p' : 'w';
     const pagesOfChapter = [];
     let content = newPage(el);
     pagesOfChapter.push(content);
@@ -81,6 +83,18 @@
           for (let i = start; i < q.length; i++) if (kind(q[i]) === 'cor') q[i] = cors[k++];
           cors.forEach((x) => (x.querySelector('.exn').textContent = order[x.firstElementChild.dataset.n]));
         }
+      }
+      const g = b.classList.contains('p') ? 'p' : 'w';
+      if (g !== curGroup) {
+        curGroup = g;
+        const last = content.lastElementChild;
+        const used = last ? last.offsetTop + last.offsetHeight : 0;
+        if (content.children.length && pagesOfChapter.length > 1 && used < content.clientHeight * 0.5) {
+          // صفحةٌ بنفسجيّةٌ شبهُ فارغة : تصيرُ بيضاء وتستقبلُ التّمارين بعد بقايا القاعدة
+          content.closest('.page').classList.remove('pp');
+          Array.from(content.children).forEach((x) => { x.classList.remove('p'); x.classList.add('w'); });
+        } else if (content.children.length) closePage();
+        else content.closest('.page').classList.toggle('pp', g === 'p');
       }
       content.appendChild(b);
       if (!overflows(content)) { q.shift(); continue; }

@@ -450,14 +450,16 @@ def render_lesson(L):
                 ex, cor = EX_TYPES[typ](lines, o, rnd)
             intro = f'<p class="intro">{rich(o["intro"])}</p>' if "intro" in o else ""
             lv = '<span class="lvl l4">✦ تحدٍّ</span>' if is_ch else f'<span class="lvl {LEVELS[lvl][0]}">{LEVELS[lvl][1]}</span>'
-            flow.append(f'<div class="ex ex-{typ}{" chal" if is_ch else ""}" data-n="{exn}"><div class="exh"><span class="exn">{exn}</span><span class="ext">{rich(instr)}</span>{lv}</div>'
+            flow.append(f'<div class="ex ex-{typ}{" chal" if is_ch else ""}" data-n="{exn}"><div class="exh"><span class="exl">التّمرين <span class="exn">{exn}</span> :</span><span class="ext">{rich(instr)}</span>{lv}</div>'
                         f'<div class="exb">{intro}{ex}</div></div>')
-            cors.append(f'<div class="cor" data-n="{exn}"><div class="corh"><span class="exn">{exn}</span>{rich(instr)}</div><div class="corb">{cor}</div></div>')
+            cors.append(f'<div class="cor" data-n="{exn}"><div class="corh"><span class="exl">التّمرين <span class="exn">{exn}</span> :</span>{rich(instr)}</div><div class="corb">{cor}</div></div>')
         elif kind == "tip":
             flow.append(f'<div class="tip"><div class="owlmini">{OWL}</div><div><b>{rest or "نصيحةُ فيدو"}</b><p>{rich(body.strip())}</p></div></div>')
+    first_w = next((i for i, b in enumerate(flow) if 'pt-practice' in b or 'pt-challenge' in b), len(flow))
+    flow = flow[:first_w] + ["<!--W-->" + b for b in flow[first_w:]]
     if cors:
-        flow.append('<!--pagebreak--><!--keep-->' + part_title("correction", f' <span class="ptx">تمارين الدّرس : {L["title"]}</span>'))
-        flow.extend(cors)
+        flow.append('<!--W--><!--pagebreak--><!--keep-->' + part_title("correction", f' <span class="ptx">تمارين الدّرس : {L["title"]}</span>'))
+        flow.extend("<!--W-->" + c for c in cors)
     return flow
 
 
@@ -468,13 +470,12 @@ def lesson_cover(L, idx):
     return f'''<div class="cover-page lcover" style="--c:{sec[2]}" data-sec="{sec[0]}" id="L-{sec[0]}-{L["num"]}">
   <div class="deco d1"></div><div class="deco d2"></div>
   <div class="cv-in">
-    <span class="cv-pill">{sec[1]} {L["num"]}</span>
+    <span class="cv-pill">{sec[1]}</span>
+    <div class="cv-num">الدّرس {L["num"]}</div>
     <h1>{L["title"]}</h1>
     <div class="cv-sub">{L.get("sub", "")}</div>
     <div class="cv-goals"><div class="cv-owl">{OWL}</div><div class="bubble"><b>في هذا الدّرس سأتعلّم :</b><ul>{goals}</ul></div></div>
-    <div class="chips">{parts}</div>
   </div>
-  <div class="cv-foot"><img src="assets/logo-white.png" alt=""><span>مركز فيد التّعليمي</span></div>
 </div>'''
 
 
@@ -572,7 +573,7 @@ def build_html(lessons):
         if kind == "cover":
             body.append(c)
         else:
-            blocks = "".join(f'<div class="blk">{b}</div>' for b in c["blocks"])
+            blocks = "".join(f'<div class="blk {"w" if (c["sec"] == "front" or "<!--W-->" in b) else "p"}">{b}</div>' for b in c["blocks"])
             body.append(f'<section class="chapter" data-sec="{c["sec"]}" data-tab="{E(c["tab"])}" data-num="{c["num"]}" data-run="{E(c["run"])}">{blocks}</section>')
     import base64
     uri = {k: "data:image/png;base64," + base64.b64encode(open(os.path.join(ROOT, "assets", f"{k}.png"), "rb").read()).decode() for k in ("deco1", "deco2")}
