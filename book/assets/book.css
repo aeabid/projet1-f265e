@@ -456,3 +456,5 @@ table.ws td.on{background:var(--y);color:#fff}
 .corgrid{column-count:2;column-gap:5mm;margin-bottom:3.2mm}
 .corgrid > .blk{break-inside:avoid;display:inline-block;width:100%;margin-bottom:3mm}
 .corgrid .corb{font-size:10pt}
+
+.u{text-decoration-skip-ink:none;-webkit-text-decoration-skip:none;text-underline-offset:6px}
