@@ -387,3 +387,41 @@ table.t td{border-left-color:#c9b8ea}
 .lcover h1{font-size:44pt;margin-top:2mm}
 .lcover .cv-sub{opacity:.85}
 .lcover .cv-goals{margin-top:14mm;transform:scale(.9)}
+
+/* ═════════ الخرائط على طريقة الكتاب المرجعيّ ═════════ */
+:root{--ln:#a99cc4}
+/* الفروع : شارةٌ ملوّنة ثمّ إطارٌ منقّط */
+.br{background:none;border:none;overflow:visible;text-align:center}
+.bh{display:inline-flex;justify-content:center;border-radius:10px;padding:.6mm 4mm;box-shadow:0 2px 0 color-mix(in srgb,var(--bc) 70%,#000)}
+.bb{margin-top:2mm;border:1.6px dashed var(--bc);border-radius:12px;background:color-mix(in srgb,var(--bc) 6%,#fff);padding:1mm 1.5mm;text-align:center}
+.bb .bk{padding:.6mm 1mm 0;color:var(--bc);font-weight:700}
+.bb .bx{justify-content:center}
+.bx span{background:none;color:var(--ink);padding:0 1mm}
+.sub{background:none}
+.mm-col .br{text-align:right}
+.mm-col .bh{display:flex}
+/* الخطوط رماديّة رقيقة */
+.t2-root::after,.t2-kids::before,.t2-kids .br::before,.mm-col.r::before,.mm-col.l::before,.mm-col.r .br::after,.mm-col.l .br::after,.mm-root::before{background:var(--ln);height:auto}
+.t2-kids::before{height:1.5px}.t2-root::after{width:1.5px}.t2-kids .br::before{width:1.5px}
+.mm-col.r::before,.mm-col.l::before{width:1.5px}.mm-col.r .br::after,.mm-col.l .br::after,.mm-root::before{height:1.5px}
+.t2-kids .br::after{border-top-color:var(--ln)}
+.t2-root{border-radius:12px;padding:1.2mm 8mm;font-size:13pt}
+/* شجرة «كلمة مثال» */
+.ktree{display:flex;flex-direction:column;align-items:center}
+.kt-root{background:var(--p);color:#fff;font-family:Tajawal;font-weight:900;font-size:13pt;border-radius:14px;padding:1mm 8mm;position:relative;margin-bottom:9mm}
+.kt-root::after{content:"";position:absolute;left:50%;bottom:-5mm;width:1.5px;height:5mm;background:var(--ln)}
+.kt-kids{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:3mm;width:100%;position:relative}
+.kt-kids::before{content:"";position:absolute;top:-4mm;left:calc(50%/var(--n));right:calc(50%/var(--n));height:1.5px;background:var(--ln)}
+.kt-k{text-align:center;position:relative}
+.kt-k::before{content:"";position:absolute;top:-4mm;left:50%;width:1.5px;height:4mm;background:var(--ln)}
+.kt-k::after{content:"";position:absolute;top:-5.1mm;left:50%;margin-left:-1.1mm;width:2.2mm;height:2.2mm;border-radius:50%;background:var(--bc)}
+.kt-w{display:inline-block;border:1.6px dashed var(--bc);border-radius:10px;padding:0 4mm;color:var(--bc);font-size:16pt;font-weight:700;line-height:1.8;background:#fff}
+.kt-l{color:var(--bc);font-weight:800;font-size:10pt;margin-top:1mm;line-height:1.4}
+.kt-s{display:flex;justify-content:center;gap:3mm;margin-top:1.5mm;padding-top:2mm;border-top:1.5px dashed var(--ln);font-size:9pt;color:var(--muted)}
+/* صندوق تذكير كريميّ */
+.cbox{position:relative;border:2px dashed color-mix(in srgb,var(--rc) 55%,#fff);background:color-mix(in srgb,var(--rc) 10%,#fff);border-radius:16px;padding:6mm 6mm 3mm;margin-top:4mm;text-align:center}
+.cbox p{margin:.5mm 0}
+/* جدول الضّمائر */
+table.ptab td{padding:.8mm 2mm}
+table.ptab td.pr{font-weight:800;color:var(--ink)}
+table.ptab td .k{display:block;line-height:1.6}

@@ -110,8 +110,9 @@ def _branch(f, i):
     title, key, ex, icon = f[:4]
     subs = f[4] if len(f) > 4 else []
     sub_html = ('<div class="subs">' + "".join(f'<div class="sub"><b>{rich(t)}</b>{_chips(e)}</div>' for t, e in subs) + "</div>") if subs else ""
+    body = (f'<div class="bk">{rich(key)}</div>' if key else "") + _chips(ex) + sub_html
     return (f'<div class="br" style="--bc:{PALETTE[i % len(PALETTE)]}"><div class="bh">{_ic(icon)}<span>{rich(title)}</span></div>'
-            + (f'<div class="bk">{rich(key)}</div>' if key else "") + _chips(ex) + sub_html + "</div>")
+            + (f'<div class="bb">{body}</div>' if body else "") + "</div>")
 
 
 def macro(block):
@@ -174,6 +175,21 @@ def macro(block):
             word, _, cap = w.partition("=")
             cells.append(f'<div class="wr-i"><b style="color:{WORDCOL[j % len(WORDCOL)]}">{rich(word.strip())}</b>' + (f"<small>{rich(cap.strip())}</small>" if cap.strip() else "") + "</div>")
         return f'<div class="wrow" style="--rc:{col}"><span class="wr-t">{rich(title.strip())}</span><div class="wr-w">{"".join(cells)}</div></div>'
+    if name == "ktree":
+        # شجرة على طريقة الكتاب المرجعيّ : كلمةٌ مثالٌ في إطارٍ منقّط، وتحتها اسمُ النّوع وفروعُه
+        items = _items(lines)
+        kids = []
+        for i, f in enumerate(items):
+            word, label, subs = f[0], f[1], f[2]
+            col = WORDCOL[i % len(WORDCOL)]
+            sub = "".join(f"<span>{rich(x.strip())}</span>" for x in re.split(r"\s+·\s+", subs) if x.strip())
+            kids.append(f'<div class="kt-k" style="--bc:{col}"><div class="kt-w">{rich(word)}</div><div class="kt-l">{rich(label)}</div>'
+                        + (f'<div class="kt-s">{sub}</div>' if sub else "") + "</div>")
+        return f'<div class="ktree"><div class="kt-root">{rich(arg)}</div><div class="kt-kids" style="--n:{len(items)}">{"".join(kids)}</div></div>'
+    if name == "box":
+        title, _, col = arg.partition("|")
+        col = ROWCOL.get(col.strip() or "orange", col.strip())
+        return f'<div class="cbox" style="--rc:{col}"><span class="wr-t">{rich(title.strip())}</span>' + "".join(f"<p>{rich(l)}</p>" for l in lines) + "</div>"
     if name == "line":
         return f'<div class="ex-line">{rich(arg)}</div>'
     raise SystemExit(f"unknown macro @{name}")
