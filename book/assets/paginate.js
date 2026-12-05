@@ -27,7 +27,6 @@
     const n = document.createElement('div');
     n.className = 'notes';
     n.style.height = Math.min(free, 120 * MM) + 'px';
-    n.innerHTML = '<b>✎ ملاحظاتي</b>';
     c.appendChild(n);
   }
 

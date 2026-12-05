@@ -240,8 +240,7 @@ table.ws td.on{background:var(--y)}
 .intro .poem,.intro .ayah{margin:1mm 0}
 
 /* ملاحظاتي */
-.notes{border-top:2px solid var(--cl);padding-top:1.5mm;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 8.6mm,#d9cfee 8.6mm,#d9cfee 8.9mm);background-position:0 9mm;background-repeat:no-repeat;background-size:100% calc(100% - 9mm)}
-.notes b{color:var(--c);font-size:11pt}
+.notes{border:2px dashed #b7a9d6;border-radius:14px;background:none}
 /* أهداف الدّرس على الغلاف */
 .cv-goals{display:flex;align-items:center;gap:5mm;margin:12mm 0 9mm;max-width:160mm}
 .cv-owl svg{width:40mm;filter:drop-shadow(0 3px 0 rgba(0,0,0,.15))}
