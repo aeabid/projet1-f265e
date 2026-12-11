@@ -95,7 +95,19 @@ async function viewParentHome(el) {
       art: '👨‍👩‍👧',
       actions: '<a class="btn" href="#/messages">مراسلة المعلمين</a>',
     })}
-    ${state.user.stay_enabled ? '<a class="st-promo" href="#/stay"><span>🏨</span><div><b>الملتقى العائلي - ديسمبر 2026</b><small>الحجز مفتوح: تصفّح الغرف بالصور واحجز غرفتك</small></div><i>←</i></a>' : ''}
+    ${(() => {
+      // 🏨 الملتقى: غرفتك وخلاصك مباشرة، وإلا دعوة للحجز
+      const st = state.user.stay_enabled;
+      if (!st) return '';
+      const mine = (st.bookings || []).filter((b) => b.status !== 'cancelled');
+      const sub = mine.length
+        ? mine
+            .map((b) => `🔑 غرفتك: <b>${esc(b.room)}</b>${b.status === 'pending' ? ' · في انتظار التأكيد'
+              : b.total == null ? '' : b.remaining > 0 ? ` · مدفوع ${fmtMoney(b.paid)} · الباقي <b>${fmtMoney(b.remaining)}</b>` : ' · ✅ خالص'}`)
+            .join('<br>')
+        : 'الحجز مفتوح: تصفّح الغرف بالصور واحجز غرفتك';
+      return `<a class="st-promo" href="#/stay"><span>🏨</span><div><b>${esc(st.title || 'الملتقى العائلي')}</b><small>${sub}</small></div><i>←</i></a>`;
+    })()}
     ${(() => {
       // وصل جديد (آخر 7 أيام): يظهر في أعلى الصفحة
       const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);

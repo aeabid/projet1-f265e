@@ -33,6 +33,25 @@ const stayMoney = (b, unit) => {
     <span class="${done ? 'ok' : 'rest'}">${done ? '🎉 خالص' : `⏳ الباقي: <b>${stayNum(b.remaining)}</b>`}</span></div>`;
 };
 const stayNum = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 3 });
+// 🧾 تفصيل الحساب: الإقامة + كل سعر إضافي (الخرجة، وجبة…) ثمّ المجموع
+const stayBill = (b, nights, admin = false) => {
+  if (b.total == null) return '';
+  const rows = [];
+  if (b.room_total != null)
+    rows.push(`<li><span>🛏️ الإقامة${!b.total_set && b.price != null ? ` <small dir="ltr">${stayNum(b.price)} × ${nights}</small>` : ''}</span><b>${stayNum(b.room_total)}</b></li>`);
+  (b.extras || []).forEach((x) =>
+    rows.push(`<li><span>➕ ${esc(x.label)}${x.qty > 1 ? ` <small dir="ltr">${stayNum(x.unit_price)} × ${x.qty}</small>` : ''}</span><b>${stayNum(x.amount)}</b>${
+      admin ? ` <button class="link small" data-edit-extra="${x.id}" title="تعديل">✏️</button><button class="link danger small" data-del-extra="${x.id}" title="حذف">✕</button>` : ''}</li>`)
+  );
+  return rows.length > 1 || (b.extras || []).length ? `<ul class="st-bill">${rows.join('')}</ul>` : '';
+};
+const STAY_EXTRA_LABELS = ['الخرجة العائلية', 'نشاط', 'وجبة إضافية', 'ترقية العشاء', 'سرير إضافي', 'نقل'];
+const stayExtraForm = (x = {}) => `
+  <label>البيان<input name="label" maxlength="120" list="st-extra-labels" value="${esc(x.label || '')}" placeholder="مثال: الخرجة العائلية" required>
+    <datalist id="st-extra-labels">${STAY_EXTRA_LABELS.map((l) => `<option value="${l}">`).join('')}</datalist></label>
+  <div class="row"><label>السعر (د.ت)<input type="number" name="unit_price" min="0" step="any" value="${x.unit_price ?? ''}" required></label>
+    <label>العدد (أشخاص أو مرّات)<input type="number" name="qty" min="1" max="100" step="1" value="${x.qty ?? 1}" required></label></div>
+  <p class="muted small">المبلغ = السعر × العدد، ويُضاف إلى المبلغ الجملي للغرفة.</p>`;
 
 // الطاقة + نوع الأسرّة (ملف التوزيع): الكبير = lit simple ou double، الطفل = canapé
 // العائلة دائمًا والدان (كبيران) والبقيّة أطفال: ما يفرّق بين الغرف هو عدد الأسرّة ونوعها
@@ -131,11 +150,13 @@ function stayParent(el, data, guest = false) {
       .map((b) => {
         const r = rooms.find((x) => x.id === b.room_id);
         const [label, cls] = STAY_STATUS[b.status];
-        return `<div class="st-mine-row"><img src="${esc(r?.photos?.[0] || '')}" alt=""><div><b>${esc(r ? stayName(r) : '')}</b>
+        return `<div class="st-mine-row"><img src="${esc(r?.photos?.[0] || '')}" alt=""><div><b>🔑 غرفتك: ${esc(r ? stayName(r) : '')}</b>
+            ${r ? `<small>${esc(r.label || '')}${r.label && r.floor_label ? ' · ' : ''}${esc(r.floor_label || '')}</small>` : ''}
             <small>${b.adults} كبار${b.children ? ` · ${b.children} أطفال` : ''}${b.price != null ? ` · ${stayNum(b.price)} ${esc(settings.unit)}` : ''}</small>
             <span class="st-badge ${cls}">${label}</span>
-            ${b.status === 'confirmed' ? stayMoney(b, settings.unit) : ''}
-            ${b.payments?.length ? `<small class="st-pays-list">${b.payments.map((p) => `${fmtDate(p.paid_on)}: ${stayNum(p.amount)}`).join(' · ')}</small>` : ''}</div>
+            ${b.status === 'confirmed' ? stayBill(b, settings.nights) + stayMoney(b, settings.unit) : ''}
+            ${b.payments?.length ? `<div class="st-adv"><b>💵 التسبقات</b><ul>${b.payments.map((p) => `<li><span>${fmtDate(p.paid_on)}${p.note ? ` · ${esc(p.note)}` : ''}</span><b>${stayNum(p.amount)}</b></li>`).join('')}</ul></div>`
+              : b.status === 'confirmed' && b.total != null ? '<small class="muted">لم تُسجَّل أيّ تسبقة بعد.</small>' : ''}</div>
             ${b.status === 'pending' ? `<button class="btn small ghost" data-cancel="${b.id}">إلغاء</button>` : ''}</div>`;
       })
       .join('')}</div>` : ''}
@@ -295,9 +316,9 @@ function stayAdmin(el, data) {
                     <b>${esc(b.parent_name)}</b> <small class="st-who">${{ guest: '🌐 من خارج فيد', teacher: '👩‍🏫 مدرّس', parent: '👪 وليّ' }[b.booker] || ''}</small>${b.parent_phone ? ` · <a href="tel:${esc(b.parent_phone)}" dir="ltr">${esc(b.parent_phone)}</a>` : ''}
                     <small>${b.adults} كبار${b.children ? ` · ${b.children} أطفال` : ''}${b.kids ? ` · التلاميذ: ${esc(b.kids)}` : ''}</small>
                     ${b.note ? `<small>📝 ${esc(b.note)}</small>` : ''}
-                    ${b.booker === 'admin' ? '' : stayMoney(b, settings.unit)}
+                    ${b.booker === 'admin' ? '' : stayBill(b, settings.nights, true) + stayMoney(b, settings.unit)}
                     ${b.payments.length ? `<ul class="st-pays">${b.payments.map((p) => `<li>${fmtDate(p.paid_on)} · <b>${stayNum(p.amount)}</b>${p.note ? ` · ${esc(p.note)}` : ''} <button class="link danger small" data-del-pay="${p.id}" title="حذف الدفعة">✕</button></li>`).join('')}</ul>` : ''}
-                    <div class="st-actions">${b.booker === 'guest' ? `<button class="btn small ghost" data-acc="${b.id}" title="يصبح صاحب حساب في فيد: يدخل ويتابع حجزه وخلاصه">🔑 فتح حساب</button>` : ''}${b.booker === 'admin' ? '' : `<button class="btn small" data-pay="${b.id}">+ دفعة</button><button class="btn small ghost" data-total="${b.id}">✏️ المبلغ الجملي</button>`}${b.status === 'pending' ? `<button class="btn small" data-status="confirmed" data-b="${b.id}">تأكيد</button>` : ''}
+                    <div class="st-actions">${b.booker === 'guest' ? `<button class="btn small ghost" data-acc="${b.id}" title="يصبح صاحب حساب في فيد: يدخل ويتابع حجزه وخلاصه">🔑 فتح حساب</button>` : ''}${b.booker === 'admin' ? '' : `<button class="btn small" data-pay="${b.id}">+ دفعة</button><button class="btn small ghost" data-extra="${b.id}">➕ سعر إضافي</button><button class="btn small ghost" data-total="${b.id}">✏️ سعر الإقامة</button>`}${b.status === 'pending' ? `<button class="btn small" data-status="confirmed" data-b="${b.id}">تأكيد</button>` : ''}
                       <button class="btn small ghost" data-status="cancelled" data-b="${b.id}">إلغاء الحجز</button></div></div>`
                 : ''
             }
@@ -319,17 +340,19 @@ function stayAdmin(el, data) {
     ${(() => {
       const fam = live.filter((b) => b.booker !== 'admin' && b.total != null);
       return fam.length
-        ? `<div class="card"><h3>💰 خلاص العائلات</h3><div class="table-wrap"><table class="st-table">
-        <thead><tr><th>العائلة</th><th>الغرفة</th><th>المبلغ الجملي</th><th>الدفعات</th><th>مدفوع</th><th>الباقي</th></tr></thead>
+        ? `<div class="card"><div class="st-fin-head"><h3>💰 خلاص العائلات</h3><button class="btn small" id="st-bulk-extra">➕ سعر إضافي لكل الغرف</button></div><div class="table-wrap"><table class="st-table">
+        <thead><tr><th>العائلة</th><th>الغرفة</th><th>الإقامة</th><th>إضافات</th><th>المبلغ الجملي</th><th>الدفعات</th><th>مدفوع</th><th>الباقي</th></tr></thead>
         <tbody>${fam
           .map((b) => {
             const r = rooms.find((x) => x.id === b.room_id);
             return `<tr><td><b>${esc(b.parent_name)}</b>${b.status === 'pending' ? ' <small class="muted">(في الانتظار)</small>' : ''}</td><td>${esc(r ? stayName(r) : '')}</td>
-              <td>${stayNum(b.total)}</td><td><small>${b.payments.map((p) => `${fmtDate(p.paid_on)}: ${stayNum(p.amount)}`).join('<br>') || '—'}</small></td>
+              <td>${b.room_total != null ? stayNum(b.room_total) : '—'}</td>
+              <td>${b.extras.length ? `<small>${b.extras.map((x) => `${esc(x.label)}: ${stayNum(x.amount)}`).join('<br>')}</small>` : '—'}</td>
+              <td><b>${stayNum(b.total)}</b></td><td><small>${b.payments.map((p) => `${fmtDate(p.paid_on)}: ${stayNum(p.amount)}`).join('<br>') || '—'}</small></td>
               <td>${stayNum(b.paid)}</td><td>${b.remaining > 0 ? `<b class="st-rest">${stayNum(b.remaining)}</b>` : '<span class="st-badge ok">خالص</span>'}</td></tr>`;
           })
           .join('')}</tbody>
-        <tfoot><tr><th colspan="2">المجموع</th><th>${stayNum(fam.reduce((t, b) => t + b.total, 0))}</th><th></th><th>${stayNum(fam.reduce((t, b) => t + b.paid, 0))}</th><th>${stayNum(fam.reduce((t, b) => t + b.remaining, 0))}</th></tr></tfoot></table></div></div>`
+        <tfoot><tr><th colspan="2">المجموع</th><th>${stayNum(fam.reduce((t, b) => t + (b.room_total || 0), 0))}</th><th>${stayNum(fam.reduce((t, b) => t + b.extras_total, 0))}</th><th>${stayNum(fam.reduce((t, b) => t + b.total, 0))}</th><th></th><th>${stayNum(fam.reduce((t, b) => t + b.paid, 0))}</th><th>${stayNum(fam.reduce((t, b) => t + b.remaining, 0))}</th></tr></tfoot></table></div></div>`
         : '';
     })()}`;
   stayWire(el, rooms);
@@ -446,9 +469,10 @@ function stayAdmin(el, data) {
     btn.addEventListener('click', () => {
       const b = bookings.find((x) => x.id === Number(btn.dataset.total));
       openModal(
-        `✏️ المبلغ الجملي — ${b.parent_name}`,
-        `<label>المبلغ الجملي للإقامة (د.ت)<input type="number" name="total" min="0" step="any" value="${b.total ?? ''}" required></label>
-         <p class="muted small">الافتراضي: سعر الليلة ${b.price != null ? stayNum(b.price) : '—'} × ${settings.nights} = ${b.price != null ? stayNum(b.price * settings.nights) : '—'}.</p>`,
+        `✏️ سعر الإقامة — ${b.parent_name}`,
+        `<label>سعر الإقامة للغرفة (د.ت)<input type="number" name="total" min="0" step="any" value="${b.room_total ?? ''}" required></label>
+         <p class="muted small">الافتراضي: سعر الليلة ${b.price != null ? stayNum(b.price) : '—'} × ${settings.nights} = ${b.price != null ? stayNum(b.price * settings.nights) : '—'}.
+           الأسعار الإضافيّة (${stayNum(b.extras_total || 0)}) تُضاف فوقه.</p>`,
         async (f) => {
           await api('PUT', `/api/stay/bookings/${b.id}/total`, f);
           toast('حُفظ المبلغ');
@@ -456,6 +480,49 @@ function stayAdmin(el, data) {
         }
       );
     })
+  );
+  // ➕ سعر إضافي لغرفة واحدة / تعديله / حذفه / لكل الغرف
+  el.querySelectorAll('[data-extra]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const b = bookings.find((x) => x.id === Number(btn.dataset.extra));
+      openModal(`➕ سعر إضافي — ${b.parent_name}`, stayExtraForm({ qty: 1 }), async (f) => {
+        await api('POST', `/api/stay/bookings/${b.id}/extras`, f);
+        toast('✅ أُضيف السعر');
+        reload();
+      });
+    })
+  );
+  el.querySelectorAll('[data-edit-extra]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.editExtra);
+      const x = bookings.flatMap((b) => b.extras || []).find((e) => e.id === id);
+      openModal('✏️ تعديل السعر الإضافي', stayExtraForm(x), async (f) => {
+        await api('PUT', `/api/stay/extras/${id}`, f);
+        toast('حُفظ');
+        reload();
+      });
+    })
+  );
+  el.querySelectorAll('[data-del-extra]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      if (!confirm('حذف هذا السعر الإضافي؟')) return;
+      act(() => api('DELETE', `/api/stay/extras/${btn.dataset.delExtra}`), 'حُذف');
+    })
+  );
+  $('#st-bulk-extra')?.addEventListener('click', () =>
+    openModal(
+      '➕ سعر إضافي لكل الغرف المؤكّدة',
+      `<label>البيان<input name="label" maxlength="120" list="st-extra-labels" placeholder="مثال: الخرجة العائلية" required>
+         <datalist id="st-extra-labels">${STAY_EXTRA_LABELS.map((l) => `<option value="${l}">`).join('')}</datalist></label>
+       <div class="row"><label>السعر (د.ت)<input type="number" name="unit_price" min="0" step="any" required></label>
+         <label>يُحتسب<select name="per"><option value="room">مرّة لكل غرفة</option><option value="person">لكل شخص (× أفراد العائلة)</option></select></label></div>
+       <p class="muted small">يُضاف لكل عائلة لها حجز مؤكَّد (العائلة التي عندها نفس البيان لا يُكرَّر لها). بعدها تنجم تعدّل العدد لكل عائلة (مثلا الأطفال دون 3 سنوات مجّانًا).</p>`,
+      async (f) => {
+        const { added } = await api('POST', `/api/stay/events/${data.event.id}/extras`, f);
+        toast(`✅ أُضيف لـ ${added} عائلة`);
+        reload();
+      }
+    )
   );
   el.querySelectorAll('[data-del-pay]').forEach((btn) =>
     btn.addEventListener('click', () => {

@@ -2428,14 +2428,14 @@ test('room booking at Dar Oguz: hidden until the director enables it, prices per
   assert.strictEqual((await p('GET', '/api/me')).body.user.stay_enabled, false);
   assert.strictEqual((await p('PUT', '/api/stay/settings', { enabled: true })).status, 403);
   assert.strictEqual((await admin('PUT', '/api/stay/settings', { enabled: true, info: 'من 1 إلى 3 أوت' })).status, 200);
-  assert.strictEqual((await p('GET', '/api/me')).body.user.stay_enabled, true);
+  assert.strictEqual(!!(await p('GET', '/api/me')).body.user.stay_enabled, true);
   // حسب اختيار المدير: أولياء الدعم والتربوي افتراضيًا، لا المدرّسون ولا العموم
   assert.strictEqual((await r0('GET', '/api/me')).body.user.stay_enabled, false);
   assert.strictEqual((await t('GET', '/api/stay')).status, 403);
   assert.strictEqual((await anon('GET', '/api/public/stay')).status, 403);
   assert.strictEqual((await admin('PUT', '/api/stay/settings', { audience: [] })).status, 400);
   assert.deepStrictEqual((await admin('PUT', '/api/stay/settings', { audience: ['support', 'teachers', 'public', 'x'] })).body.settings.audience, ['support', 'teachers', 'public']);
-  assert.strictEqual((await t('GET', '/api/me')).body.user.stay_enabled, true);
+  assert.strictEqual(!!(await t('GET', '/api/me')).body.user.stay_enabled, true);
   // أسعار موقع دار أوغوز لا تظهر
   assert.ok(!('site_price' in (await admin('GET', '/api/stay')).body.rooms[0]));
 
@@ -2509,6 +2509,31 @@ test('room booking at Dar Oguz: hidden until the director enables it, prices per
   assert.deepStrictEqual([mineQ.total, mineQ.paid, mineQ.remaining, mineQ.payments.length], [900, 500, 400, 2]);
   assert.strictEqual((await admin('DELETE', `/api/stay/payments/${pay1.id}`)).status, 200);
   assert.strictEqual((await q('GET', '/api/stay')).body.bookings.find((x) => x.id === qb.id).remaining, 700);
+  // ➕ أسعار إضافيّة لكل غرفة (الخرجة العائلية…) تُضاف إلى المبلغ الجملي، والولي يرى التفصيل والباقي
+  if (qb.status !== 'confirmed') await admin('PUT', `/api/stay/bookings/${qb.id}`, { status: 'confirmed' });
+  assert.strictEqual((await q('POST', `/api/stay/bookings/${qb.id}/extras`, { label: 'نشاط', unit_price: 10 })).status, 403);
+  assert.strictEqual((await admin('POST', `/api/stay/bookings/${qb.id}/extras`, { label: '', unit_price: 10 })).status, 400);
+  assert.strictEqual((await admin('POST', `/api/stay/bookings/${qb.id}/extras`, { label: 'نشاط', unit_price: -1 })).status, 400);
+  assert.strictEqual((await admin('POST', `/api/stay/bookings/${qb.id}/extras`, { label: 'نشاط', unit_price: 5, qty: 0 })).status, 400);
+  const x1 = (await admin('POST', `/api/stay/bookings/${qb.id}/extras`, { label: 'وجبة إضافية', unit_price: 12.5, qty: 2 })).body.extra;
+  const bulk = (await admin('POST', `/api/stay/events/${ev0.event.id}/extras`, { label: 'الخرجة العائلية', unit_price: 40, per: 'person' })).body;
+  assert.ok(bulk.added >= 1);
+  assert.strictEqual((await admin('POST', `/api/stay/events/${ev0.event.id}/extras`, { label: 'الخرجة العائلية', unit_price: 40, per: 'person' })).body.added, 0);
+  let mx = (await q('GET', '/api/stay')).body.bookings.find((x) => x.id === qb.id);
+  const people = mx.adults + mx.children;
+  assert.deepStrictEqual(mx.extras.map((x) => [x.label, x.qty, x.amount]), [['وجبة إضافية', 2, 25], ['الخرجة العائلية', people, 40 * people]]);
+  assert.deepStrictEqual([mx.room_total, mx.extras_total, mx.total, mx.paid, mx.remaining], [900, 25 + 40 * people, 925 + 40 * people, 200, 725 + 40 * people]);
+  // تعديل العدد (طفل دون 3 سنوات مجّانًا) ثمّ الحذف
+  const outing = mx.extras.find((x) => x.label === 'الخرجة العائلية');
+  assert.strictEqual((await admin('PUT', `/api/stay/extras/${outing.id}`, { label: 'الخرجة العائلية', unit_price: 40, qty: 1 })).status, 200);
+  assert.strictEqual((await admin('DELETE', `/api/stay/extras/${x1.id}`)).status, 200);
+  assert.strictEqual((await admin('DELETE', `/api/stay/extras/${x1.id}`)).status, 404);
+  mx = (await q('GET', '/api/stay')).body.bookings.find((x) => x.id === qb.id);
+  assert.deepStrictEqual([mx.extras_total, mx.total, mx.remaining], [40, 940, 740]);
+  // في الصفحة الرئيسيّة: الغرفة والمدفوع والباقي
+  const meQ = (await q('GET', '/api/me')).body.user.stay_enabled;
+  assert.deepStrictEqual(meQ.bookings.map((b) => [b.paid, b.remaining, b.total]), [[200, 740, 940]]);
+  assert.ok(meQ.title && meQ.bookings[0].room);
 
   // 🏕️ ملتقى جديد: بغرف منسوخة أو غرف جديدة، ولا يظهر قبل تفعيله
   assert.strictEqual((await admin('POST', '/api/stay/events', { title: 'ملتقى الربيع', start_date: '2027-04-01', end_date: '2027-03-30' })).status, 400);
@@ -2528,6 +2553,10 @@ test('room booking at Dar Oguz: hidden until the director enables it, prices per
   assert.strictEqual(pv.settings.title, 'ملتقى الربيع');
   assert.strictEqual((await p('POST', '/api/stay/bookings', { room_id: extra.id, adults: 2, children: 1 })).status, 201);
   assert.strictEqual((await p('GET', `/api/stay?event=${ev2.id}`)).body.bookings[0].total, 300);
+  // الولي الذي له حجز يبقى يرى الملتقى وغرفته حتى إن تغيّرت الفئة المستهدفة
+  await admin('PUT', `/api/stay/events/${ev2.id}`, { audience: ['teachers'] });
+  const pv2 = (await p('GET', `/api/stay?event=${ev2.id}`)).body;
+  assert.deepStrictEqual([pv2.event.id, pv2.bookings[0].total], [ev2.id, 300]);
   await admin('PUT', `/api/stay/events/${ev2.id}`, { archived: true });
 
   // الإخفاء من جديد
@@ -2549,7 +2578,7 @@ test('family meetup invites: any account or an outsider with a new account sees 
   assert.strictEqual(await seesEvent(t), false);
   assert.strictEqual((await admin('POST', `/api/stay/events/${ev.id}/invites`, { user_id: tUser.id })).status, 201);
   assert.strictEqual(await seesEvent(t), true);
-  assert.strictEqual((await t('GET', '/api/me')).body.user.stay_enabled, true);
+  assert.strictEqual(!!(await t('GET', '/api/me')).body.user.stay_enabled, true);
   // شخص من خارج فيد: حساب جديد باسم المستخدم = الهاتف، وكلمة سر تُرسَل كما هي
   const n = (await admin('POST', `/api/stay/events/${ev.id}/invites`, { full_name: 'سلمى الخارجية', phone: '+216 55 123 987' })).body;
   assert.strictEqual(n.created, true);

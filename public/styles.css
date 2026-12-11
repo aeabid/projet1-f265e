@@ -3225,3 +3225,13 @@ button.sp-opt:hover { border-color: var(--primary); }
 .sp-rwho { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .per-pay { background: #eef2ff; border: 1px solid #c7d2fe; color: #312e81; border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
 .per-pay.holiday { background: #fff7ed; border-color: #fed7aa; color: #7c2d12; }
+
+/* 🧾 تفصيل حساب الإقامة + التسبقات */
+.st-bill, .st-adv ul { list-style: none; margin: .4rem 0; padding: 0; font-size: .85rem; }
+.st-bill li, .st-adv li { display: flex; align-items: center; gap: .4rem; padding: .25rem 0; border-bottom: 1px dashed var(--line, #e5e7eb); }
+.st-bill li span, .st-adv li span { flex: 1; min-width: 0; }
+.st-bill small, .st-adv small { color: var(--muted); }
+.st-adv { margin-top: .4rem; font-size: .85rem; }
+.st-adv li b { color: #15803d; }
+.st-fin-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.st-fin-head h3 { margin: 0; }
