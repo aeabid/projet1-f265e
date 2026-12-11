@@ -284,22 +284,22 @@ function renderAuth() {
   document.body.classList.remove('with-nav');
   const signup = S.authMode === 'signup';
   const reset = S.authMode === 'reset';
+  // البريد مخفي خلف رابط حين يكون الدخول بـ Google متاحًا
+  const showMail = !S.google || S.mailOpen || signup || reset;
+  const days = ['إث', 'ثل', 'أر', 'خم', 'جم', 'سب', 'أح'];
   $('#view').innerHTML = `<div class="auth">
-    <section class="hero auth-hero">
-      <span class="pill-yellow">تحدٍّ يومي للعائلة</span>
-      <h2>كل عادة يومية<br><em>تحدٍّ وتنافس!</em></h2>
-      <ul class="perks">
-        <li><b>🕋</b> الصلوات على وقتها، الأذكار، القرآن</li>
-        <li><b>⭐</b> نقاط ومستويات وشارات</li>
-        <li><b>🏆</b> ترتيب أسبوعي ومنصّة الأبطال</li>
-        <li><b>✅</b> سجّل الدخول، ثم ينتظر حسابك قبول المشرف</li>
-      </ul>
+    <section class="welcome ${S.authSeen ? 'still' : ''}">
+      <div class="habit-demo" aria-hidden="true">${days.map((d, i) => `<span class="hd" style="--i:${i}"><i>✓</i><small>${d}</small></span>`).join('')}</div>
+      <div class="hd-flame" aria-hidden="true">🔥<b>7</b></div>
+      <h1>اصنع عادتك<br><em>يومًا بعد يوم</em></h1>
+      <p>تحدٍّ يومي في الصلاة والقرآن، تبنيه خطوة بخطوة.</p>
     </section>
-    <div class="card" style="display:grid;gap:.8rem">
+    <div class="auth-box">
       ${S.google ? `<button class="btn google big" type="button" id="google">
         <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
-        الدخول بحساب Google (الأسهل)</button>
-      <div class="or">أو بالإيميل وكلمة السر</div>` : ''}
+        المتابعة بحساب Google</button>` : ''}
+      ${S.google && !showMail ? '<button class="link small mail-link" type="button" id="mail-open">أو الدخول بالإيميل</button>' : ''}
+      ${showMail ? `${S.google ? '<div class="or"><span>أو</span></div>' : ''}
       ${reset ? '' : `<div class="seg two"><button type="button" data-mode="login" aria-pressed="${!signup}">دخول</button><button type="button" data-mode="signup" aria-pressed="${signup}">حساب جديد</button></div>`}
       <form id="auth-form" novalidate>
         ${signup ? '<label>اسمك<input id="a-name" maxlength="60" required autocomplete="name"></label>' : ''}
@@ -308,16 +308,19 @@ function renderAuth() {
         <p class="error" id="a-err" hidden></p>
         <button class="btn big" type="submit">${reset ? 'إرسال رابط تغيير كلمة السر' : signup ? 'إنشاء الحساب' : 'دخول'}</button>
         ${reset ? '<button class="link small" type="button" data-mode="login">→ رجوع للدخول</button>' : signup ? '' : '<button class="link small" type="button" data-mode="reset">نسيت كلمة السر؟</button>'}
-      </form>
+      </form>` : ''}
     </div>
+    <p class="auth-foot">بعد الدخول، يقبل المشرف حسابك.</p>
   </div>`;
+  S.authSeen = true;
+  $('#mail-open')?.addEventListener('click', () => { S.mailOpen = true; renderAuth(); });
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { S.authMode = b.dataset.mode; renderAuth(); }));
   $('#google')?.addEventListener('click', async () => {
     const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
     if (error) showErr(error);
   });
-  const showErr = (e) => { $('#a-err').textContent = authError(e); $('#a-err').hidden = false; };
-  $('#auth-form').addEventListener('submit', async (e) => {
+  const showErr = (e) => { const el = $('#a-err'); if (!el) return toast(authError(e), true); el.textContent = authError(e); el.hidden = false; };
+  $('#auth-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = $('#a-email').value.trim();
     const btn = e.submitter || $('#auth-form button[type=submit]');
