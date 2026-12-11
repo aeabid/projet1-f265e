@@ -396,6 +396,9 @@ async function loadAll() {
   S.editDays = Math.max(1, Number(set.edit_days) || 2);
   S.perfectBonus = Number(set.perfect_bonus ?? 10) || 0;
   S.streakBonus = Number(set.streak_bonus ?? 10) || 0;
+  // أقسام يُظهرها المشرف أو يخفيها (مخفية افتراضيًا)
+  S.showMe = set.show_me_tab === true;
+  S.showQuests = set.show_quests_tab === true;
   S.challenges = (ch || []).map((c) => ({ ...c, icon: firstIcon(c.icon), kind: c.kind || 'daily', type: TYPES[c.type] ? c.type : guessType(c) }));
   S.logs = logs || [];
   S.myLogs = new Set(S.logs.map((l) => key(l.challenge_id, l.day, l.item)));
@@ -596,6 +599,9 @@ async function render() {
   if (!S.me.is_admin && S.me.status && S.me.status !== 'approved') return renderPending();
   document.querySelectorAll('#nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === S.tab)));
   $('#tab-admin').hidden = !S.me.is_admin;
+  $('#nav [data-tab="me"]').hidden = !S.showMe;
+  $('#nav [data-tab="quests"]').hidden = !S.showQuests;
+  if (S.tab === 'quests' && !S.showQuests) S.tab = 'today';
   if (S.me.is_admin) sb.rpc('admin_accounts').then(({ data }) => {
     const n = (data || []).filter((a) => a.status === 'pending').length;
     $('#admin-dot').hidden = !n;
@@ -724,6 +730,7 @@ function renderToday() {
   const soon = upcoming('daily');
   const quote = QUOTES[diff('2026-01-01', now) % QUOTES.length];
   return `${heroCard()}
+    ${homeTracks()}
     <section class="card today-card">
       <div class="ring-wrap">${ring(done, total)}</div>
       <div class="today-info">
@@ -740,7 +747,7 @@ function renderToday() {
       S.me.is_admin ? 'أضف أول مهمة من تبويب «الإدارة».' : 'ستظهر هنا المهام عندما يضيفها المشرف.'}</p></div>` : ''}
     <div class="tasks">${shown.map((c) => taskCard(c, week)).join('')}</div>
     ${soon.length ? `<h3 class="sec">🔒 قريبًا</h3><div class="tasks">${soon.map(lockedCard).join('')}</div>` : ''}
-    ${q.length ? `<button class="card quest-teaser" type="button" data-goto="quests">
+    ${q.length && S.showQuests ? `<button class="card quest-teaser" type="button" data-goto="quests">
       <span class="qt-ico">🎯</span><span><b>${q.length === 1 ? 'تحدٍّ خاص ينتظرك' : `${q.length} تحديات خاصة تنتظرك`}</b><small>قراءة، فيديو… نقاط إضافية!</small></span><span class="go">${ICON.left}</span></button>` : ''}
     <figure class="quote"><blockquote>${esc(quote[0])}</blockquote><figcaption>${esc(quote[1])}</figcaption></figure>
     <p class="muted small center">اضغط على دائرة اليوم لتسجيله. النقاط تُحتسب ${S.editDays === 1 ? 'لليوم نفسه فقط (حتى نصف الليل)' : `خلال ${S.editDays === 2 ? 'يومين' : `${S.editDays} أيام`}`}، وبعدها يُسجَّل اليوم دون نقاط.</p>`;
@@ -973,7 +980,7 @@ function renderQuests() {
       </div>` : ''}
     </section>`;
   };
-  return `${groupSection()}
+  return `
     <section class="banner">
       <div><span class="pill-yellow">تحديات خاصة</span><h2>اقرأ، شاهد، أجب، وأرسل!</h2><p>كل تحدٍّ يُنجز مرة واحدة ويضيف نقاطًا لترتيبك.</p></div>
       <span class="banner-ico">🎯</span>
@@ -1204,6 +1211,7 @@ async function renderBoard() {
 
 // ---------- إنجازاتي ----------
 function renderMe() {
+  if (!S.showMe) return `${profileCard()}<p class="muted small center">اضغط على الصورة لتغييرها.</p>`;
   const o = meIn(S.overall);
   const pts = o?.points || 0;
   const lv = level(pts);
@@ -1584,6 +1592,11 @@ async function renderAdmin() {
         <label>✨ مكافأة اليوم المثالي<input type="number" id="perfect-bonus" min="0" max="1000" value="${S.perfectBonus}"></label>
         <label>🔥 مكافأة كل 7 أيام متتالية<input type="number" id="streak-bonus" min="0" max="1000" value="${S.streakBonus}"></label>
       </div>
+      <fieldset class="box"><legend>📱 أقسام التطبيق (تظهر أسفل الشاشة)</legend>
+        <label class="checkline"><input type="checkbox" id="show-me" ${S.showMe ? 'checked' : ''}> 🎖️ إنجازاتي (الشارات والمستويات والإحصائيات)</label>
+        <label class="checkline"><input type="checkbox" id="show-quests" ${S.showQuests ? 'checked' : ''}> 🎯 التحديات الخاصة (قراءة، فيديو، أسئلة، إرسال)</label>
+        <small class="muted">القسم المخفي يختفي من أسفل الشاشة عند كل المشاركين. المسار الفردي والجماعي يظهران دائمًا في «اليوم».</small>
+      </fieldset>
       <div class="row"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" data-goto="rules">📜 تعديل القانون</button></div>
     </form>`;
   return `${confirmBox(true)}${nav}
@@ -2129,6 +2142,8 @@ function bindAdmin(v) {
       edit_days: Number($('#edit-days').value),
       perfect_bonus: Math.max(0, Math.min(1000, Number($('#perfect-bonus').value) || 0)),
       streak_bonus: Math.max(0, Math.min(1000, Number($('#streak-bonus').value) || 0)),
+      show_me_tab: $('#show-me').checked,
+      show_quests_tab: $('#show-quests').checked,
     };
     const { error } = await sb.from('app_settings').upsert(Object.entries(vals).map(([key, value]) => ({ key, value, updated_at: at })));
     if (error) return toast('تعذّر الحفظ.', true);

@@ -829,3 +829,20 @@ button.tw:not(:disabled) { cursor: pointer; }
 .rules-t td { overflow-wrap: anywhere; }
 .rules-t th, .rules-t td { white-space: normal !important; text-align: start; }
 .rules-t td.neg { color: var(--pink) !important; }
+
+/* الرئيسية: المسار الفردي المختصر */
+.trk-mini { --tk: #1f6f5c; --tk2: #2f9a7e; background: var(--card); border: 1.5px solid color-mix(in srgb, var(--tk) 35%, var(--line)); border-radius: var(--radius); padding: .8rem; display: grid; gap: .6rem; box-shadow: var(--shadow); position: relative; overflow: hidden; }
+.trk-mini::before { content: ''; position: absolute; inset-inline: 0; top: 0; height: 5px; background: linear-gradient(90deg, var(--tk), var(--tk2)); }
+.tm-head { font: inherit; display: flex; align-items: center; gap: .6rem; background: none; border: 0; padding: 0; text-align: start; cursor: pointer; color: var(--ink); }
+.tm-head .trk-ico { width: 46px; height: 46px; font-size: 1.5rem; background: color-mix(in srgb, var(--tk) 14%, var(--card)); }
+.tm-t { display: grid; flex: 1; min-width: 0; line-height: 1.35; }
+.tm-t b { font-family: var(--display); color: var(--title); font-size: 1.08rem; }
+.tm-t small { color: var(--muted); font-size: .78rem; }
+.tm-pts { display: grid; justify-items: center; line-height: 1.1; }
+.tm-pts b { font-family: var(--display); font-size: 1.4rem; color: var(--tk); }
+.tm-pts small { color: var(--muted); font-size: .7rem; }
+.tm-btns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; }
+.tm-btns .tl-b { padding: .45rem .2rem; border-radius: 14px; }
+.tm-btns .tl-b b { font-size: 1.15rem; }
+.tm-btns .tl-b span { font-size: .75rem; }
+.tm-done { margin: 0; background: var(--good-soft); color: var(--good); border-radius: 12px; padding: .4rem .7rem; font-size: .88rem; }
