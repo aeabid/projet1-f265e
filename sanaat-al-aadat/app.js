@@ -65,6 +65,10 @@ const BADGES = [
   { id: 'videos', icon: '🎬', name: 'المتابع', unit: 'فيديو مشاهَد', goals: [1, 5, 15, 40], v: (x) => x.videoDone, when: (x) => x.hasVideo },
   { id: 'quiz', icon: '🧩', name: 'العبقري', unit: 'اختبار بنتيجة 90% فأكثر', goals: [1, 3, 10, 25], v: (x) => x.quizAces, when: (x) => x.hasQuiz },
   { id: 'submit', icon: '📤', name: 'المبدع', unit: 'إنجاز مرسَل', goals: [1, 3, 10, 25], v: (x) => x.submits, when: (x) => x.hasSubmit },
+  { id: 'fort', icon: '🏰', name: 'حصن النور', unit: 'نقطة في موسم الصلاة', goals: [250, 500, 750, 1000], v: (x) => x.fortPts, when: (x) => x.hasFort },
+  { id: 'garden', icon: '🌳', name: 'بستان القرآن', unit: 'نقطة في موسم القرآن', goals: [250, 500, 750, 1000], v: (x) => x.gardenPts, when: (x) => x.hasGarden },
+  { id: 'light', icon: '💡', name: 'مراتب النور', unit: 'أسبوع مضيء', goals: [1, 3, 6, 10], v: (x) => x.litWeeks, when: (x) => x.hasFort || x.hasGarden },
+  { id: 'team', icon: '🤝', name: 'روح الجماعة', unit: 'تحدٍّ جماعي مكتمل', goals: [1, 2, 4, 8], v: (x) => x.groupDone, when: (x) => x.hasGroup },
   { id: 'top1', icon: '🏆', name: 'المتصدّر', unit: 'أسبوع في المرتبة الأولى', goals: [1, 3, 8, 20], v: (x) => x.weeksTop1 },
   { id: 'top3', icon: '🥉', name: 'منصّة التتويج', unit: 'أسبوع في الثلاثة الأوائل', goals: [2, 6, 15, 40], v: (x) => x.weeksTop3 },
 ];
@@ -395,7 +399,7 @@ async function loadAll() {
   S.challenges = (ch || []).map((c) => ({ ...c, icon: firstIcon(c.icon), kind: c.kind || 'daily', type: TYPES[c.type] ? c.type : guessType(c) }));
   S.logs = logs || [];
   S.myLogs = new Set(S.logs.map((l) => key(l.challenge_id, l.day, l.item)));
-  await loadRanks();
+  await Promise.all([loadRanks(), loadTracks()]);
 }
 
 // الرمز: أول رمز تعبيري فقط (لا نصّ داخل خانة الأيقونة)
@@ -513,8 +517,22 @@ function badgeStats() {
     hasSubmit: onceList.some((c) => c.type === 'submit'),
     submits: once.filter((c) => c.type === 'submit').length,
     points: o?.points || 0,
+    ...trackStats(),
     weeksTop1: weeksAt('top1').length,
     weeksTop3: weeksAt('top3').length,
+  };
+}
+// إحصائيات المسارات الفردية والتحديات الجماعية للشارات
+function trackStats() {
+  const mine = (S.tracks || []).map((t) => [t, (S.tb?.[t.id] || []).find((r) => r.member_id === S.memberId)]).filter(([, r]) => r);
+  const best = (kind) => Math.max(0, ...mine.filter(([t]) => t.kind === kind).map(([, r]) => r.points));
+  const groups = (S.groups || []).filter((g) => (S.gmembers || []).some((m) => m.challenge_id === g.id && m.member_id === S.memberId));
+  return {
+    hasFort: mine.some(([t]) => t.kind === 'prayer'), fortPts: best('prayer'),
+    hasGarden: mine.some(([t]) => t.kind === 'quran'), gardenPts: best('quran'),
+    litWeeks: Math.max(0, ...mine.map(([, r]) => r.lit)),
+    hasGroup: groups.length > 0,
+    groupDone: groups.filter((g) => Number((S.gb?.[g.id] || []).find((r) => r.member_id === S.memberId)?.total || 0) >= Number(g.target)).length,
   };
 }
 // الأسابيع التي ظهر فيها المشارك في الصدارة (تُحفظ في الهاتف)
@@ -590,6 +608,7 @@ async function render() {
   if (!S.members.length && S.tab !== 'admin' && S.tab !== 'rules') v.innerHTML = renderMembers();
   else if (S.tab === 'today') v.innerHTML = S.openId ? renderMonth(S.challenges.find((c) => c.id === S.openId)) : renderToday();
   else if (S.tab === 'quests') v.innerHTML = renderQuests();
+  else if (S.tab === 'track') v.innerHTML = renderTracks();
   else if (S.tab === 'board') v.innerHTML = await renderBoard();
   else if (S.tab === 'me') v.innerHTML = renderMe();
   else if (S.tab === 'rules') v.innerHTML = renderRules();
@@ -954,7 +973,7 @@ function renderQuests() {
       </div>` : ''}
     </section>`;
   };
-  return `${membersBar()}
+  return `${groupSection()}
     <section class="banner">
       <div><span class="pill-yellow">تحديات خاصة</span><h2>اقرأ، شاهد، أجب، وأرسل!</h2><p>كل تحدٍّ يُنجز مرة واحدة ويضيف نقاطًا لترتيبك.</p></div>
       <span class="banner-ico">🎯</span>
@@ -1510,9 +1529,11 @@ function readForm() {
 async function renderAdmin() {
   if (!S.me.is_admin) return '';
   if (S.editing) return challengeForm(S.editing);
+  if (S.trackEdit || S.trackAdmin) return `${confirmBox(true)}${await adminTracks()}`;
+  if (S.groupEdit) return adminGroups();
   const now = today();
   const c = S.challenges.find((x) => x.id === S.detailId) || S.challenges[0];
-  const details = c ? await adminDetails(c) : '';
+  const details = c && S.admTab === 'tasks' ? await adminDetails(c) : '';
   const titles = new Set(S.challenges.map((x) => x.title.trim()));
   const { data: accounts } = await sb.rpc('admin_accounts');
   const acc = accounts || [];
@@ -1527,23 +1548,11 @@ async function renderAdmin() {
         ${a.status !== 'rejected' && !(a.id === S.me.id) ? `<button class="btn danger small" type="button" data-acc="${a.id}" data-st="rejected">${a.status === 'approved' ? 'إيقاف' : 'رفض'}</button>` : ''}</div>
     </div>`;
   const link = inviteLink();
-  return `${confirmBox(true)}
-    <div class="card" style="display:grid;gap:.6rem">
-      <div class="row"><h2>🙋 طلبات الانضمام</h2>${waiting.length ? `<span class="tag">${waiting.length}</span>` : ''}</div>
-      ${waiting.length ? waiting.map(accRow).join('') : '<p class="muted small" style="margin:0">لا توجد طلبات جديدة.</p>'}
-      ${others.length ? `<details><summary class="small">كل الحسابات (${others.length})</summary>${others.map(accRow).join('')}</details>` : ''}
-    </div>
-    <div class="card invite" style="display:grid;gap:.6rem">
-      <h2>🔗 رابط الدخول</h2>
-      <p class="muted small" style="margin:0">أرسله للمشاركين: يدخلون بـ Google أو بالإيميل، ثم تقبلهم من هنا.</p>
-      <div class="link-box" dir="ltr">${esc(link)}</div>
-      <div class="row">
-        <button class="btn small" type="button" id="copy-link">📋 نسخ</button>
-        <a class="btn small wa" href="https://wa.me/?text=${encodeURIComponent('انضمّ إلى تحدّي «صناعة العادات» 🌙✨: الصلوات على وقتها، الأذكار، القرآن… نقاط وشارات وترتيب!\n' + link)}" target="_blank" rel="noopener">واتساب</a>
-        <button class="btn ghost small" type="button" id="show-qr">▦ رمز QR</button>
-      </div>
-      ${S.showQr ? `<div class="qr">${qrSvg(link)}</div>` : ''}
-    </div>
+  const tabs = [['people', '🙋 الحسابات'], ['tracks', '🛡️ المسارات'], ['tasks', '📋 المهام'], ['settings', '⚙️ القواعد']];
+  const pane = S.admTab || 'people';
+  const nav = `<div class="seg adm-nav" style="grid-template-columns:repeat(4,minmax(0,1fr))">${tabs.map(([k, l]) => `<button type="button" data-adm="${k}" aria-pressed="${k === pane}">${l}${k === 'people' && waiting.length ? ` <b class="tag">${waiting.length}</b>` : ''}</button>`).join('')}</div>`;
+  if (pane === 'tracks') return `${confirmBox(true)}${nav}${await adminTracks()}${adminGroups()}`;
+  if (pane === 'tasks') return `${confirmBox(true)}${nav}
     <div class="card" style="display:grid;gap:.6rem">
       <div class="row"><h2>📋 المهام</h2><div class="row"><button class="btn small yellow" type="button" data-add>+ مهمة جديدة</button></div></div>
       ${S.challenges
@@ -1563,6 +1572,8 @@ async function renderAdmin() {
       <h3>⚡ إضافة سريعة</h3><p class="muted small" style="margin:0">مهام جاهزة بنقرة (يمكن تعديلها بعد ذلك).</p>
       <div class="chips">${TEMPLATES.map((t, i) => `<button class="pill" type="button" data-tpl="${i}" ${titles.has(t.title) ? 'disabled' : ''}>${t.icon} ${esc(t.title)}${titles.has(t.title) ? ' ✓' : ''}</button>`).join('')}</div>
     </div>
+    ${details}`;
+  if (pane === 'settings') return `${confirmBox(true)}${nav}
     <form class="card" id="settings-form" style="display:grid;gap:.7rem">
       <h3>⚙️ القواعد والمكافآت</h3>
       <label>مدّة الحصول على النقاط<select id="edit-days">${Object.entries(WINDOWS)
@@ -1574,8 +1585,25 @@ async function renderAdmin() {
         <label>🔥 مكافأة كل 7 أيام متتالية<input type="number" id="streak-bonus" min="0" max="1000" value="${S.streakBonus}"></label>
       </div>
       <div class="row"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" data-goto="rules">📜 تعديل القانون</button></div>
-    </form>
-    ${details}`;
+    </form>`;
+  return `${confirmBox(true)}${nav}
+    <div class="card" style="display:grid;gap:.6rem">
+      <div class="row"><h2>🙋 طلبات الانضمام</h2>${waiting.length ? `<span class="tag">${waiting.length}</span>` : ''}</div>
+      ${waiting.length ? waiting.map(accRow).join('') : '<p class="muted small" style="margin:0">لا توجد طلبات جديدة.</p>'}
+      ${others.length ? `<details><summary class="small">كل الحسابات (${others.length})</summary>${others.map(accRow).join('')}</details>` : ''}
+    </div>
+    <div class="card invite" style="display:grid;gap:.6rem">
+      <h2>🔗 رابط الدخول</h2>
+      <p class="muted small" style="margin:0">أرسله للمشاركين: يدخلون بـ Google أو بالإيميل، ثم تقبلهم من هنا.</p>
+      <div class="link-box" dir="ltr">${esc(link)}</div>
+      <div class="row">
+        <button class="btn small" type="button" id="copy-link">📋 نسخ</button>
+        <a class="btn small wa" href="https://wa.me/?text=${encodeURIComponent('انضمّ إلى تحدّي «صناعة العادات» 🌙✨: الصلوات على وقتها، الأذكار، القرآن… نقاط وشارات وترتيب!\n' + link)}" target="_blank" rel="noopener">واتساب</a>
+        <button class="btn ghost small" type="button" id="show-qr">▦ رمز QR</button>
+      </div>
+      ${S.showQr ? `<div class="qr">${qrSvg(link)}</div>` : ''}
+    </div>
+`;
 }
 
 // ---------- جدول المتابعة (المشرف) ----------
@@ -1900,6 +1928,8 @@ function bind() {
   v.querySelectorAll('[data-board]').forEach((b) => b.addEventListener('click', () => { S.boardId = Number(b.dataset.board); render(); }));
   v.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => { S.period = b.dataset.period; render(); }));
   bindAdmin(v);
+  bindTracks(v);
+  v.querySelectorAll('[data-adm]').forEach((b) => b.addEventListener('click', () => { S.admTab = b.dataset.adm; S.pending = null; render(); }));
   $('#p-yes')?.addEventListener('click', async () => { const p = S.pending; S.pending = null; await p.run(); render(); });
   $('#p-no')?.addEventListener('click', () => { S.pending = null; render(); });
 }
@@ -2113,6 +2143,9 @@ function go(tab) {
   S.openId = null;
   S.pending = null;
   S.editing = null;
+  S.trackEdit = null;
+  S.groupEdit = null;
+  S.tkExcuse = false;
   render();
   window.scrollTo({ top: 0 });
 }
@@ -2180,6 +2213,7 @@ async function start() {
   await loadAll();
   render();
   checkRewards();
+  checkTrackRewards();
 }
 
 fetch(window.APP_CONFIG.supabaseUrl + '/auth/v1/settings', { headers: { apikey: window.APP_CONFIG.supabaseKey } })
