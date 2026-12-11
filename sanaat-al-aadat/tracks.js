@@ -340,36 +340,6 @@ async function reloadTrack(id) {
   checkRewards();
 }
 
-// ---------- الصفحة الرئيسية: مساري الفردي والجماعي ----------
-function homeTracks() {
-  const mine = (S.tracks || []).filter((t) => t.active && myPlan(t));
-  return `${mine.length ? `<h3 class="sec">🛡️ مساري الفردي</h3>${mine.map(trackMini).join('')}` : ''}${groupSection()}`;
-}
-function trackMini(t) {
-  const K = kindOf(t);
-  const now = today();
-  const det = myTrackRow(t)?.detail || { weeks: [], points: 0, lit: 0 };
-  const w = det.weeks.find((x) => x.from <= now && x.to >= now);
-  const c = w?.cells.find((x) => x.d === now);
-  const ln = lightName(det.lit);
-  const started = now >= t.start_date && now <= trackEnd(t);
-  const logged = c && !['open', 'future', 'none'].includes(c.k);
-  return `<section class="trk-mini" style="--tk:${K.color};--tk2:${K.color2}">
-    <button type="button" class="tm-head" data-tk-open="${t.id}">
-      <span class="trk-ico">${esc(t.icon || K.icon)}</span>
-      <span class="tm-t"><b>${esc(t.title)}</b><small>${started ? `الأسبوع ${weekNo(t)} من ${t.weeks}` : now < t.start_date ? `يبدأ ${fmt(t.start_date)}` : 'انتهى الموسم'}${w ? ` · 🎯 ${w.goal}/${t.goal_days}` : ''} · ${ln ? `${ln[1]} ${ln[0]}` : '🌱 أول نور ينتظرك'}</small></span>
-      <span class="tm-pts"><b>${det.points || 0}</b><small>نقطة</small></span>
-    </button>
-    ${w ? `<div class="tw-cells sm">${w.cells.map((x) => { const C = CELL[x.k] || CELL.none; return `<div class="tw ${C.c} ${x.d === now ? 'today' : ''}" title="${esc(C.t)}"><small>${x.d === now ? 'اليوم' : dayName(x.d)}</small><span>${C.i}</span></div>`; }).join('')}</div>` : ''}
-    ${!started ? '' : logged ? `<p class="tm-done">🌙 سجّلت اليوم: <b>${CELL[c.k].i} ${CELL[c.k].t}</b></p>`
-      : t.mode === 'count' ? `<button class="btn yellow" type="button" data-tk-open="${t.id}">🌙 سجّل صفحات اليوم</button>`
-      : `<div class="tm-btns"><button type="button" class="tl-b goal" data-tkh="${t.id}" data-s="goal"><b>✓✓</b><span>هدفي</span></button>
-          <button type="button" class="tl-b min" data-tkh="${t.id}" data-s="min"><b>✓</b><span>الحدّ الأدنى</span></button>
-          <button type="button" class="tl-b below" data-tkh="${t.id}" data-s="below"><b>✗</b><span>تحته</span></button>
-          <button type="button" class="tl-b exc" data-tk-open="${t.id}" data-exc="1"><b>🤲</b><span>معذور</span></button></div>`}
-  </section>`;
-}
-
 // ---------- التحديات الجماعية: ما انضمّ إليه أولًا، ثم ما يمكنه الانضمام إليه ----------
 function groupSection() {
   const now = today();
@@ -385,7 +355,7 @@ function groupSection() {
       <div class="task-title"><b>${esc(g.title)}</b><small>${opensIn(g.start_date)}</small></div><span class="lock-badge">🔒</span></div></section>`).join('')}`;
 }
 
-function groupCard(g) {
+function groupCard(g, onPage = false) {
   const now = today();
   const rows = S.gb?.[g.id] || [];
   const mine = joined(g);
@@ -401,7 +371,7 @@ function groupCard(g) {
     const sum = ms.reduce((a, r) => a + Number(r.total), 0);
     return { tm, n: ms.length, sum, avg: ms.length ? sum / ms.length : 0 };
   }).sort((a, b) => b.avg - a.avg);
-  return `<section class="grp ${mine ? 'in' : ''}">
+  return `<section class="grp ${mine ? 'in' : ''} ${onPage ? 'page' : ''}">
     <div class="grp-head">
       <span class="grp-ico">${esc(g.icon || '🤝')}</span>
       <div class="grp-t"><b>${esc(g.title)}</b><small>🎯 ${fmtNum(g.target)} ${esc(g.unit)} · 👥 ${rows.length} ${rows.length === 1 ? 'مشارك' : 'مشاركًا'}${left !== null && !ended ? ` · ⏳ ${left === 0 ? 'آخر يوم' : `باقي ${left} يومًا`}` : ended ? ' · انتهى' : ''}</small></div>
@@ -585,13 +555,6 @@ function groupForm(g) {
 
 // ---------- الأحداث ----------
 function bindTracks(v) {
-  v.querySelectorAll('[data-tkh]').forEach((b) => b.addEventListener('click', () => {
-    const t = S.tracks.find((x) => x.id === Number(b.dataset.tkh));
-    S.trackId = t.id;
-    S.tkDay = null;
-    S.tkVal = null;
-    logTrackDay(t, b.dataset.s, b);
-  }));
   v.querySelectorAll('[data-tk-open]').forEach((b) => b.addEventListener('click', () => {
     S.trackId = Number(b.dataset.tkOpen);
     S.tkDay = null;

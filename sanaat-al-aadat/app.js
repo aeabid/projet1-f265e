@@ -597,7 +597,9 @@ async function render() {
   cleanupPlayers();
   $('#pop')?.remove();
   if (!S.me.is_admin && S.me.status && S.me.status !== 'approved') return renderPending();
-  document.querySelectorAll('#nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === S.tab)));
+  const navTab = ['habits', 'group'].includes(S.tab) ? 'today' : S.tab;
+  document.querySelectorAll('#nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === navTab)));
+  $('#view').dataset.page = S.tab;
   $('#tab-admin').hidden = !S.me.is_admin;
   $('#nav [data-tab="me"]').hidden = !S.showMe;
   $('#nav [data-tab="quests"]').hidden = !S.showQuests;
@@ -612,7 +614,9 @@ async function render() {
   $('#quest-dot').textContent = pendingQuests || '';
   const v = $('#view');
   if (!S.members.length && S.tab !== 'admin' && S.tab !== 'rules') v.innerHTML = renderMembers();
-  else if (S.tab === 'today') v.innerHTML = S.openId ? renderMonth(S.challenges.find((c) => c.id === S.openId)) : renderToday();
+  else if (S.tab === 'today') v.innerHTML = renderHome();
+  else if (S.tab === 'habits') v.innerHTML = S.openId ? renderMonth(S.challenges.find((c) => c.id === S.openId)) : renderHabits();
+  else if (S.tab === 'group') v.innerHTML = groupPage();
   else if (S.tab === 'quests') v.innerHTML = renderQuests();
   else if (S.tab === 'track') v.innerHTML = renderTracks();
   else if (S.tab === 'board') v.innerHTML = await renderBoard();
@@ -717,7 +721,7 @@ function weekNav() {
     ${S.weekOff ? '<button class="back-week" type="button" data-wk="0">↩ العودة إلى هذا الأسبوع</button>' : ''}`;
 }
 
-function renderToday() {
+function renderHabits() {
   const now = today();
   const list = dailies(now);
   const week = weekDays();
@@ -729,8 +733,7 @@ function renderToday() {
   const earned = list.reduce((t, c) => t + dayPts(c, now), 0) + (isPerfect(now) ? S.perfectBonus : 0);
   const soon = upcoming('daily');
   const quote = QUOTES[diff('2026-01-01', now) % QUOTES.length];
-  return `${heroCard()}
-    ${homeTracks()}
+  return `${subHead('العادات اليومية', `${dayName(now) === 'جم' ? 'الجمعة' : 'اليوم'} ${Number(now.slice(8))} ${MONTH_NAMES[Number(now.slice(5, 7)) - 1]}`)}
     <section class="card today-card">
       <div class="ring-wrap">${ring(done, total)}</div>
       <div class="today-info">
@@ -1337,7 +1340,7 @@ function renderRules() {
 
 // تقدّم المشارك في مهمة طيلة الشهر
 function renderMonth(c) {
-  if (!c) { S.openId = null; return renderToday(); }
+  if (!c) { S.openId = null; return renderHabits(); }
   const now = today();
   const month = S.detMonth || now.slice(0, 7);
   const [y, m] = month.split('-').map(Number);
@@ -1942,6 +1945,7 @@ function bind() {
   v.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => { S.period = b.dataset.period; render(); }));
   bindAdmin(v);
   bindTracks(v);
+  bindHome(v);
   v.querySelectorAll('[data-adm]').forEach((b) => b.addEventListener('click', () => { S.admTab = b.dataset.adm; S.pending = null; render(); }));
   $('#p-yes')?.addEventListener('click', async () => { const p = S.pending; S.pending = null; await p.run(); render(); });
   $('#p-no')?.addEventListener('click', () => { S.pending = null; render(); });
