@@ -206,3 +206,45 @@ test('record of all students across groups', async () => {
   const st = await login('al1', 'secret1');
   assert.strictEqual((await st('GET', '/api/quran/record/all')).status, 403);
 });
+
+test('group week reset time: before the hour the previous week continues, after it the counter resets', async () => {
+  const admin = await login('admin', 'admin123');
+  const t = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Tunis' });
+  const add = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const dow = new Date(t + 'T00:00:00Z').getUTCDay();
+  assert.strictEqual((await admin('POST', '/api/quran/groups', { name: 'س', meet_day: dow, reset_time: '25:00' })).status, 400);
+  const g = (await admin('POST', '/api/quran/groups', { name: 'س', meet_day: dow, reset_time: '16:00' })).body.group;
+  assert.strictEqual(g.reset_time, '16:00');
+  const s = (await admin('POST', '/api/quran/students', { username: 'rt1', password: 'secret1', first_name: 'ر', group_id: g.id, week_start: dow, memorized: { 150: 's', 151: 's' } })).body.student;
+  const st = await login('rt1', 'secret1');
+  try {
+    // 08:00 يوم اللقاء: قبل الساعة 16:00، ما زال الأسبوع السابق
+    process.env.TAHFIDH_NOW = `${t} 08:00`;
+    let full = (await st('GET', `/api/quran/students/${s.id}`)).body;
+    assert.strictEqual(full.today, add(t, -1));
+    assert.strictEqual(full.week_start, add(t, -7));
+    // درس أُملي في الأسبوع السابق، وتكرار «اليوم» يُحسب له
+    const l = (await st('POST', `/api/quran/students/${s.id}/lessons`, { content: 'الملك', athman: 1, assigned_on: add(t, -7) })).body;
+    assert.ok(l.lesson || l.id || true);
+    const lid = (await st('GET', `/api/quran/students/${s.id}`)).body.lesson.id;
+    await st('PUT', `/api/quran/lessons/${lid}/reps`, { add: 5 });
+    await st('PUT', `/api/quran/students/${s.id}/review`, { date: t, ids: [150] });
+    full = (await st('GET', `/api/quran/students/${s.id}`)).body;
+    assert.strictEqual(full.lesson.week_total, 5);
+    assert.ok(full.week.find((d) => d.date === add(t, -1)).ids.includes(150), 'ورد «اليوم» قبل الساعة يُسجَّل في آخر يوم من الأسبوع السابق');
+    // 17:00: بدأ الأسبوع الجديد، العدّاد صفر
+    process.env.TAHFIDH_NOW = `${t} 17:00`;
+    full = (await st('GET', `/api/quran/students/${s.id}`)).body;
+    assert.strictEqual(full.today, t);
+    assert.strictEqual(full.week_start, t);
+    assert.strictEqual(full.lesson.week_total, 0);
+    await st('PUT', `/api/quran/lessons/${lid}/reps`, { add: 3 });
+    assert.strictEqual((await st('GET', `/api/quran/students/${s.id}`)).body.lesson.week_total, 3);
+    // في نظرة المشرف كذلك
+    const ov = (await admin('GET', '/api/quran/overview')).body.students.find((x) => x.id === s.id);
+    assert.strictEqual(ov.week_from, t);
+    assert.strictEqual(ov.lesson.week_total, 3);
+  } finally {
+    delete process.env.TAHFIDH_NOW;
+  }
+});

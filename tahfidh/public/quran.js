@@ -129,7 +129,7 @@ function quranGroupsTab(page, d, root) {
         .map(
           (g) => `<div class="card q-group">
         <div class="section-head"><h3>🕌 ${esc(g.name)}</h3></div>
-        <p class="muted small">يوم اللقاء: <b>${Q_DAYS[g.meet_day]}</b> · ${g.students} طالب</p>
+        <p class="muted small">يوم اللقاء: <b>${Q_DAYS[g.meet_day]}</b>${resetLabel(g.reset_time)} · ${g.students} طالب</p>
         ${g.notes ? `<p class="small">${esc(g.notes)}</p>` : ''}
         <div class="q-actions"><a class="btn small" href="#/quran/record/${g.id}">📊 السجل</a>
           <button type="button" class="btn small ghost" data-edit="${g.id}">تعديل</button>
@@ -150,11 +150,16 @@ function quranGroupsTab(page, d, root) {
   );
 }
 
+// «عند الساعة 16:00» إن لم تكن منتصف الليل
+const resetLabel = (t) => (t && t !== '00:00' ? ` عند الساعة <b>${esc(t)}</b>` : '');
+
 function quranGroupForm(g, onDone) {
   openModal(
     g ? 'تعديل المجموعة' : 'مجموعة جديدة',
     `<label>اسم المجموعة<input name="name" required maxlength="80" value="${esc(g?.name || '')}"></label>
-     <label>يوم اللقاء (بداية الأسبوع)${daySelect('meet_day', g?.meet_day ?? 6)}</label>
+     <div class="row"><label>يوم اللقاء (بداية الأسبوع)${daySelect('meet_day', g?.meet_day ?? 6)}</label>
+       <label>ساعة بداية الأسبوع<input type="time" name="reset_time" value="${esc(g?.reset_time || '00:00')}" required></label></div>
+     <p class="muted small">في يوم اللقاء عند هذه الساعة يُصفَّر العدّاد ويبدأ الأسبوع الجديد. ما يُسجَّل قبلها يُحسب للأسبوع السابق.</p>
      <label>ملاحظات<textarea name="notes" rows="2">${esc(g?.notes || '')}</textarea></label>`,
     async (data) => {
       await api(g ? 'PUT' : 'POST', g ? `/api/quran/groups/${g.id}` : '/api/quran/groups', data);
@@ -240,7 +245,7 @@ async function viewQuranGroup(el, id) {
 
 // تاريخ الإملاء: أي يوم من أيام هذا الأسبوع (حتى اليوم)، والافتراضي يوم اللقاء
 function lessonDateSelect(st, current = '') {
-  const t = today();
+  const t = st.today || today();
   const meet = qAddDays(t, -((new Date(`${t}T00:00:00Z`).getUTCDay() - st.week_start + 7) % 7));
   const week = [];
   for (let d = meet; d <= t; d = qAddDays(d, 1)) week.push(d);
@@ -389,6 +394,7 @@ function weekView(full, day, canEdit) {
 async function viewQuranStudent(el, id, week = '', part = 'all', recital = false) {
   const full = await api('GET', `/api/quran/students/${id}${week ? `?week=${week}` : ''}`);
   const { student: st, lesson, today: day, progress } = full;
+  st.today = day; // اليوم الفعلي حسب ساعة بداية الأسبوع
   const staff = isStaff();
   // يوم التسميع: يرى الشيخ أسبوع الطالب الماضي (الذي يُسمِّعه اليوم)
   if (staff && part === 'all' && !week && full.week_start === day) return viewQuranStudent(el, id, qAddDays(day, -7), part, true);
@@ -406,7 +412,7 @@ async function viewQuranStudent(el, id, week = '', part = 'all', recital = false
   const base = me ? '#/home' : `#/quran/student/${st.id}`;
   el.innerHTML = `
     ${me && part === 'records' ? `<div class="page-head"><h2>📜 سجلّي</h2><a class="btn small ghost" href="#/quran/history/${st.id}">السجلّ السنوي</a></div>` : ''}
-    ${me && part === 'records' ? '' : me ? heroBanner({ sub: `${st.group_name ? `🕌 ${esc(st.group_name)} · ` : ''}أسبوعك يبدأ يوم <b>${Q_DAYS[st.week_start]}</b> (يوم اللقاء).`, art: '📖' }) +
+    ${me && part === 'records' ? '' : me ? heroBanner({ sub: `${st.group_name ? `🕌 ${esc(st.group_name)} · ` : ''}أسبوعك يبدأ يوم <b>${Q_DAYS[st.week_start]}</b>${resetLabel(st.reset_time)} (يوم اللقاء).`, art: '📖' }) +
       (part === 'home' ? `<a class="qz-cta" href="#/quiz"><span class="qz-cta-ico">🧠</span><span><b>اختبر حفظك</b><small>أسئلة من محفوظك برواية قالون: أكمل الآية، الآية التالية، المتشابهات…</small></span><span class="qz-cta-go">‹</span></a>` : '')
       : `<p><a href="#/quran/students">→ الطلبة</a></p>
       <div class="card q-head">${avatar(st, 'md')}<div><h2>${esc(st.full_name)}</h2>
@@ -425,7 +431,7 @@ async function viewQuranStudent(el, id, week = '', part = 'all', recital = false
             : lesson.week_total >= lesson.target ? `🎉 وصلت للهدف هذا الأسبوع! كرّرت المقرر <b>${lesson.week_total}</b> مرة.`
             : `<b>اضغط هنا لفتح العدّاد</b><small>اليوم: ${todayReps} تكرار · المطلوب اليوم حوالي ${Math.max(0, pace.perDay - todayReps)} أخرى</small>
                <small>الباقي ${pace.remaining} في ${pace.daysLeft} ${pace.daysLeft > 1 ? 'أيام' : 'يوم'}</small>`}</span></button>
-        ${thisWeek ? `<p class="muted small">العدّاد يبدأ من الصفر كل أسبوع (يوم ${Q_DAYS[st.week_start]}).</p>
+        ${thisWeek ? `<p class="muted small">العدّاد يبدأ من الصفر كل أسبوع (يوم ${Q_DAYS[st.week_start]}${resetLabel(st.reset_time)}).</p>
         ${me || staff ? '<button type="button" class="link small" id="q-set">✏️ كتابة العدد مباشرة</button>' : ''}` : ''}`
         : `<p class="muted">لا يوجد مقرر حاليًا. ${staff ? 'اضغط «مقرر جديد» أو «اللقاء والتقييم».' : 'أضف المقرر الذي أملاه عليك الشيخ بزر «＋ مقرر جديد».'}</p>`}
     </section>` : ''}
@@ -560,9 +566,10 @@ async function viewQuranStudent(el, id, week = '', part = 'all', recital = false
 
 // ---------- تسجيل المراجعة: الطالب يختار ما راجعه من محفوظه ----------
 async function viewQuranReview(el, id, dayArg = '') {
-  const day0 = today();
+  let full = await api('GET', `/api/quran/students/${id}${dayArg ? `?week=${dayArg}` : ''}`);
+  const day0 = full.today; // اليوم الفعلي من الخادم (قبل ساعة بداية الأسبوع يبقى في الأسبوع السابق)
   const day = dayArg && dayArg <= day0 ? dayArg : day0;
-  const full = await api('GET', `/api/quran/students/${id}?week=${day}`);
+  if (day !== dayArg && dayArg) full = await api('GET', `/api/quran/students/${id}?week=${day}`);
   const st = full.student;
   const mem = st.memorized || {};
   const memIds = Object.keys(mem).map(Number);

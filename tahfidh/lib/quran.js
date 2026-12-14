@@ -18,6 +18,29 @@ const weekday = (s) => parse(s).getUTCDay();
 // بداية الأسبوع (يوم اللقاء مع الشيخ) التي تحتوي هذا اليوم
 export const weekStartOf = (day, ws) => addDays(day, -((weekday(day) - ws + 7) % 7));
 
+// الساعة الآن بتوقيت التطبيق (TAHFIDH_NOW للاختبارات فقط: «YYYY-MM-DD HH:MM»)
+const TZ = process.env.TZ_APP || 'Africa/Tunis';
+export function clock() {
+  if (process.env.TAHFIDH_NOW) {
+    const [date, hm] = process.env.TAHFIDH_NOW.split(' ');
+    return { date, min: toMin(hm) };
+  }
+  const now = new Date();
+  return {
+    date: now.toLocaleDateString('en-CA', { timeZone: TZ }),
+    min: toMin(now.toLocaleTimeString('en-GB', { timeZone: TZ, hour12: false })),
+  };
+}
+const toMin = (hm) => {
+  const [h, m] = String(hm || '00:00').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+// «اليوم» في حساب الأسبوع: في يوم اللقاء قبل ساعة بداية الأسبوع، ما زلنا في الأسبوع السابق (آخر أيامه)
+export function weekDay(ws, resetTime = '00:00') {
+  const c = clock();
+  return weekday(c.date) === Number(ws) && c.min < toMin(resetTime) ? addDays(c.date, -1) : c.date;
+}
+
 // المحفوظ: { [id المقطع]: 's' جيد | 'w' يحتاج مراجعة }
 function cleanMemorized(value) {
   const out = {};
@@ -79,11 +102,16 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
 
   const STUDENT_SELECT = `SELECT qs.user_id AS id, qs.first_name, qs.last_name, qs.age, qs.level, qs.group_id,
       qs.week_start, qs.weak_reps, qs.lesson_target, qs.memorized, qs.active,
-      u.username, u.full_name, u.phone, u.last_seen, u.photo IS NOT NULL AS has_photo, u.photo_v, g.name AS group_name
+      u.username, u.full_name, u.phone, u.last_seen, u.photo IS NOT NULL AS has_photo, u.photo_v, g.name AS group_name,
+      COALESCE(g.reset_time, '00:00') AS reset_time
     FROM quran_students qs JOIN users u ON u.id = qs.user_id
     LEFT JOIN quran_groups g ON g.id = qs.group_id`;
 
   // من يرى الطالب: المشرفون (الشيخ والإدارة، نفس الصلاحيات)، والطالب نفسه
+  // يوم الطالب في حساب الأسبوع (يراعي ساعة بداية أسبوع مجموعته)
+  const stDay = (st) => weekDay(st.week_start, st.reset_time);
+  // ما يُسجَّل «اليوم» قبل ساعة بداية الأسبوع يُحسب للأسبوع السابق (آخر أيامه)
+  const stDate = (st, d) => (!d || d === clock().date ? stDay(st) : d);
   async function loadStudent(user, id, { write = false } = {}) {
     const st = await one(`${STUDENT_SELECT} WHERE qs.user_id = $1`, [Number(id) || 0]);
     if (!st) throw new HttpError(404, 'الطالب غير موجود');
@@ -119,12 +147,13 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
     );
     const out = new Map();
     for (const st of students) {
-      const start = weekStartOf(day, st.week_start);
+      const sday = day === today() ? stDay(st) : day;
+      const start = weekStartOf(sday, st.week_start);
       const { solid_left, weak_left, ...progress } = reviewProgress(st, items.filter((i) => i.student_id === st.id && i.date >= start));
       out.set(st.id, {
         week_from: start,
         review: progress,
-        reviewed_today: readSize(items.filter((i) => i.student_id === st.id && i.date === day)),
+        reviewed_today: readSize(items.filter((i) => i.student_id === st.id && i.date === sday)),
         solid_hizb: Q.sizeOf(idsOf(st.memorized, 's')),
         weak_hizb: Q.sizeOf(idsOf(st.memorized, 'w')),
         lesson: (() => {
@@ -141,7 +170,7 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
   // ---------- النظرة العامة (الإدارة والشيخ) ----------
   q('GET', '/api/quran/overview', STAFF, async () => {
     const groups = await all(
-      `SELECT g.id, g.name, g.level, g.meet_day, g.notes,
+      `SELECT g.id, g.name, g.level, g.meet_day, g.reset_time, g.notes,
          (SELECT COUNT(*)::int FROM quran_students s WHERE s.group_id = g.id AND s.active) AS students
        FROM quran_groups g ORDER BY g.name`
     );
@@ -157,11 +186,16 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
       text(body.level, { max: 60, name: 'المستوى' }),
       int(body.meet_day, { min: 0, max: 6, def: 6, name: 'يوم اللقاء' }),
       text(body.notes, { max: 500, name: 'ملاحظات' }),
+      (() => {
+        const t = String(body.reset_time || '00:00').trim();
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new HttpError(400, 'ساعة بداية الأسبوع غير صالحة (مثال: 16:00)');
+        return t;
+      })(),
     ];
   }
   q('POST', '/api/quran/groups', STAFF, async ({ user, body }) => {
     const group = await one(
-      'INSERT INTO quran_groups (name, level, meet_day, notes) VALUES ($1, $2, $3, $4) RETURNING *',
+      'INSERT INTO quran_groups (name, level, meet_day, notes, reset_time) VALUES ($1, $2, $3, $4, $5) RETURNING *',
       await readGroup(user, body)
     );
     return [201, { group }];
@@ -169,7 +203,7 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
   q('PUT', '/api/quran/groups/:id', STAFF, async ({ user, params, body }) => {
     const g = await loadGroup(user, params.id);
     const values = await readGroup(user, body);
-    const group = await one('UPDATE quran_groups SET name = $1, level = $2, meet_day = $3, notes = $4 WHERE id = $5 RETURNING *', [...values, g.id]);
+    const group = await one('UPDATE quran_groups SET name = $1, level = $2, meet_day = $3, notes = $4, reset_time = $5 WHERE id = $6 RETURNING *', [...values, g.id]);
     return { group };
   });
   q('DELETE', '/api/quran/groups/:id', STAFF, async ({ user, params }) => {
@@ -317,8 +351,8 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
   // ملف الطالب: المحفوظ، خطة الأسبوع، الدرس الحالي، اللقاءات والملاحظات
   q('GET', '/api/quran/students/:id', ['admin', 'talib'], async ({ user, params, query }) => {
     const st = await loadStudent(user, params.id);
-    const day = today();
-    const ref = DATE_RE.test(query.get('week') || '') ? query.get('week') : day;
+    const day = stDay(st);
+    const ref = DATE_RE.test(query.get('week') || '') && query.get('week') <= day ? query.get('week') : day;
     const start = weekStartOf(ref, st.week_start);
     const end = addDays(start, 6);
     const items = await all(`SELECT date::text, seg_id, count FROM quran_review_items WHERE student_id = $1 AND date BETWEEN $2 AND $3 ORDER BY seg_id`, [st.id, start, end]);
@@ -382,7 +416,7 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
   // المراجعة: الطالب يختار ما راجعه في يوم (ids = كل ما راجعه ذلك اليوم، يعوّض ما سُجّل قبله)
   q('PUT', '/api/quran/students/:id/review', ['admin', 'talib'], async ({ user, params, body }) => {
     const st = await loadStudent(user, params.id);
-    const day = body.date ? date(body.date) : today();
+    const day = stDate(st, body.date ? date(body.date) : null);
     if (day > today()) throw new HttpError(400, 'لا يمكن تسجيل مراجعة يوم لم يأت بعد');
     const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < Q.segments.length);
     // counts: { [مقطع]: عدد مرات القراءة اليوم } (افتراضيًا مرة واحدة، حتى 20)
@@ -404,10 +438,10 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
   // ---------- الدرس الجديد وعدّاد القراءات ----------
   // تاريخ الإملاء: افتراضيًا يوم لقاء هذا الأسبوع، والطالب يختار أي يوم من أيام هذا الأسبوع
   const lessonDate = (user, st, value, fallback) => {
-    const d = value ? date(value, 'تاريخ الإملاء') : fallback ?? weekStartOf(today(), st.week_start);
+    const d = value ? stDate(st, date(value, 'تاريخ الإملاء')) : fallback ?? weekStartOf(stDay(st), st.week_start);
     if (d > today()) throw new HttpError(400, 'تاريخ الإملاء لم يأت بعد');
     // الطالب: أي يوم من أيام هذا الأسبوع (الافتراضي يوم اللقاء)
-    if (user.role === 'talib' && d !== fallback && d < weekStartOf(today(), st.week_start)) throw new HttpError(400, 'تاريخ الإملاء: اختر يومًا من أيام هذا الأسبوع');
+    if (user.role === 'talib' && d !== fallback && d < weekStartOf(stDay(st), st.week_start)) throw new HttpError(400, 'تاريخ الإملاء: اختر يومًا من أيام هذا الأسبوع');
     return d;
   };
 
@@ -440,7 +474,7 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
   // add: زيادة (عدّاد +1 أو +n)، count: كتابة العدد مباشرة لذلك اليوم
   q('PUT', '/api/quran/lessons/:id/reps', ['admin', 'talib'], async ({ user, params, body }) => {
     const l = await loadLesson(user, params.id);
-    const day = body.date ? date(body.date) : today();
+    const day = stDate(l.student, body.date ? date(body.date) : null);
     if (day > today() || day < l.assigned_on) throw new HttpError(400, 'التاريخ خارج مدة المقرر');
     if (body.count !== undefined) {
       const n = int(body.count, { min: 0, max: 10000, def: 0, name: 'العدد' });
@@ -457,7 +491,7 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
       );
     }
     const { total } = await one('SELECT COALESCE(SUM(count), 0)::int AS total FROM quran_lesson_reps WHERE lesson_id = $1', [l.id]);
-    const cur = weekStartOf(today(), l.student.week_start);
+    const cur = weekStartOf(stDay(l.student), l.student.week_start);
     const { week } = await one('SELECT COALESCE(SUM(count), 0)::int AS week FROM quran_lesson_reps WHERE lesson_id = $1 AND date >= $2', [l.id, cur]);
     const { count } = (await one('SELECT count FROM quran_lesson_reps WHERE lesson_id = $1 AND date = $2', [l.id, day])) || { count: 0 };
     return { total, week_total: week, day_count: count, target: l.target, reached: week >= l.target };
@@ -619,7 +653,7 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
   q('GET', '/api/quran/groups/:id/record', STAFF, async ({ user, params, query }) => {
     const g = await loadGroup(user, params.id);
     const { day, n, ref } = recordRange(query);
-    const last = weekStartOf(ref, g.meet_day);
+    const last = weekStartOf(ref === day ? weekDay(g.meet_day, g.reset_time) : ref, g.meet_day);
     const weeks = [];
     for (let i = n - 1; i >= 0; i--) weeks.push(addDays(last, -7 * i));
     const students = await recordRows(await groupStudents(g.id), () => weeks);
@@ -632,7 +666,7 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
     const refs = [];
     for (let i = n - 1; i >= 0; i--) refs.push(addDays(ref, -7 * i));
     const sts = await all(`${STUDENT_SELECT} WHERE qs.active ORDER BY u.full_name`);
-    const students = await recordRows(sts, (st) => refs.map((r) => weekStartOf(r, st.week_start)));
+    const students = await recordRows(sts, (st) => refs.map((r) => weekStartOf(r === day ? stDay(st) : r, st.week_start)));
     return { group: { id: 'all', name: 'كل الطلبة', meet_day: null }, all: true, weeks: refs, target: LESSON_TARGET, students, today: day, has_next: addDays(ref, 7) <= day };
   });
 
@@ -643,10 +677,10 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
 
   async function challengeData(user, gid, period) {
     const day = today();
-    const g = gid ? await one('SELECT id, name, meet_day FROM quran_groups WHERE id = $1', [gid]) : null;
+    const g = gid ? await one('SELECT id, name, meet_day, reset_time FROM quran_groups WHERE id = $1', [gid]) : null;
     if (!g) return null;
     const sts = await groupStudents(g.id);
-    const thisWeek = weekStartOf(day, g.meet_day);
+    const thisWeek = weekStartOf(weekDay(g.meet_day, g.reset_time), g.meet_day);
     const from = period === 'week' ? thisWeek : period === 'month' ? `${day.slice(0, 7)}-01` : '2000-01-01';
     const act = await activity(sts.map((x) => x.id), from, day);
     const weeksBetween = (a) => Math.floor((parse(thisWeek) - parse(weekStartOf(a, g.meet_day))) / (7 * 864e5)) + 1;
@@ -694,7 +728,7 @@ export function registerQuranRoutes({ route, pool, all, one, HttpError, text, da
       });
     };
     return {
-      group: g, groups, period, from: period === 'all' ? null : weekStartOf(today(), g.meet_day),
+      group: g, groups, period, from: period === 'all' ? null : weekStartOf(weekDay(g.meet_day, g.reset_time), g.meet_day),
       rankings: { attendance: rank('attendance'), lesson: rank('lesson'), ward: rank('ward_points') },
     };
   });
