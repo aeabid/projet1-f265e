@@ -6,7 +6,7 @@ const TRACK_KINDS = {
   prayer: {
     icon: '🛡️', name: 'حصن النور', color: '#1f6f5c', color2: '#2f9a7e', word: 'الحصن',
     stages: [['أساس', 250, '🧱'], ['جدران', 500, '🧱'], ['أبراج', 750, '🗼'], ['حصن', 1000, '🏰']],
-    defMin: '3 صلوات مفروضة يوميًا ولو متأخّرة', defGoal: 'الصلوات الخمس في وقتها',
+    defMin: '3 صلوات مفروضة يوميًا ولو متأخّرة', defGoal: 'الصلوات الخمس في وقتها', unit: 'صلاة', minV: 3, goalV: 5,
     hadith: '«أيُّ العمل أحبُّ إلى الله؟ قال: الصلاة على وقتها» (متفق عليه)',
   },
   quran: {
@@ -34,6 +34,21 @@ const CELL = {
 const MILESTONES = [[25, '🥉'], [50, '🥈'], [75, '🥇'], [100, '🏆']];
 
 const kindOf = (t) => TRACK_KINDS[t.kind] || TRACK_KINDS.prayer;
+// عدد ووحدة بالعربية: صلاة واحدة، صلاتان، 3 صلوات، 11 صلاة / صفحة واحدة، صفحتان، 3 صفحات
+function countWord(kind, n) {
+  n = Number(n);
+  const W = kind === 'prayer' ? ['صلاة واحدة', 'صلاتان', 'صلوات', 'صلاة'] : ['صفحة واحدة', 'صفحتان', 'صفحات', 'صفحة'];
+  if (n === 1) return W[0];
+  if (n === 2) return W[1];
+  return `${fmtNum(n)} ${n >= 3 && n <= 10 ? W[2] : W[3]}`;
+}
+const planLabels = (kind, min, goal) => kind === 'prayer'
+  ? { min: `${countWord('prayer', min)} يوميًا`, goal: `${countWord('prayer', goal)} في وقتها` }
+  : { min: `${countWord('quran', min)} يوميًا`, goal: `${countWord('quran', goal)} يوميًا` };
+const planMin = (t, p) => Number(p?.min_value ?? kindOf(t).minV ?? 1);
+const planGoal = (t, p) => Number(p?.goal_value ?? kindOf(t).goalV ?? 5);
+// حالة اليوم من العدد حسب خطة التلميذ
+const statusFor = (t, p, n) => (n >= planGoal(t, p) ? 'goal' : n >= planMin(t, p) ? 'min' : 'below');
 const trackEnd = (t) => addDays(t.start_date, t.weeks * 7 - 1);
 const weekNo = (t, d = today()) => Math.floor(diff(t.start_date, d) / 7) + 1;
 function planFor(trackId, memberId, d = today()) {
@@ -72,9 +87,15 @@ async function loadTracks() {
   ]);
   S.tb = {};
   mine.forEach((t, i) => (S.tb[t.id] = tb[i].data || []));
+  await loadMyDays();
   S.gb = {};
   live.forEach((g, i) => (S.gb[g.id] = gb[i].data || []));
 }
+async function loadMyDays() {
+  const { data } = S.memberId ? await sb.from('track_days').select('track_id, day, status, value, items, note, excuse_ok').eq('member_id', S.memberId) : { data: [] };
+  S.tdays = Object.fromEntries((data || []).map((d) => [`${d.track_id}|${d.day}`, d]));
+}
+const myDay = (t, d) => S.tdays?.[`${t.id}|${d}`];
 const myTrackRow = (t) => (S.tb?.[t.id] || []).find((r) => r.member_id === S.memberId);
 const joined = (g) => (S.gmembers || []).find((m) => m.challenge_id === g.id && m.member_id === S.memberId);
 
@@ -97,74 +118,55 @@ function checkTrackRewards() {
   }
 }
 
-// ---------- صفحة «مساري» ----------
+// ---------- صفحة «مساري»: نوع المسار، خطتي، نقاطي، مستواي ----------
 function renderTracks() {
   const mine = S.tracks.filter((t) => t.active && myPlan(t));
   if (!mine.length) {
-    return `<section class="trk-hero" style="--tk:#1f6f5c;--tk2:#2f9a7e">
-        <div class="trk-hero-top"><span class="trk-ico">🛡️</span><div><small>المسار الفردي</small><h2>مسارك الخاص</h2></div></div>
-        <p>هنا تبني حصنك يومًا بيوم: في الصلاة وفي قراءة القرآن، حسب مستواك أنت. يحدّد المشرف معك الحدّ الأدنى والهدف ثم تبدأ.</p>
-      </section>
-      <div class="card empty"><div class="empty-ico">🧭</div><h3>لم يُحدَّد مسارك بعد</h3><p class="muted">${
-        S.me.is_admin ? 'أنشئ مسارًا وسجّل فيه المشاركين من «الإدارة ← المسارات الفردية».' : 'سيجلس معك المشرف ليحدّد مستواك ويُدرجك في المسار.'}</p></div>`;
+    return `<div class="card empty"><div class="empty-ico">🧭</div><h3>لم يُحدَّد مسارك بعد</h3><p class="muted">${
+      S.me.is_admin ? 'أنشئ مسارًا وأدرج فيه التلاميذ من «الإدارة ← المسارات».' : 'سيحدّد معك المرافق حدّك الأدنى وهدفك، ثم تبدأ.'}</p></div>`;
   }
-  const t = mine.find((x) => x.id === S.trackId) || mine[0];
-  S.trackId = t.id;
-  return `${mine.length > 1 ? `<div class="seg" style="grid-template-columns:repeat(${mine.length},minmax(0,1fr))">${mine
-    .map((x) => `<button type="button" data-tk-sel="${x.id}" aria-pressed="${x.id === t.id}">${esc(x.icon || kindOf(x).icon)} ${esc(x.title)}</button>`).join('')}</div>` : ''}
-    ${trackView(t)}`;
+  return mine.map(trackView).join('');
 }
 
 function trackView(t) {
   const K = kindOf(t);
-  const rows = S.tb?.[t.id] || [];
-  const me = rows.find((r) => r.member_id === S.memberId);
-  const det = me?.detail || { weeks: [], points: 0, lit: 0 };
+  const det = myTrackRow(t)?.detail || { weeks: [], points: 0, lit: 0, goal_days: 0 };
   const plan = myPlan(t);
   const now = today();
-  const started = now >= t.start_date;
   const ended = now > trackEnd(t);
-  const wn = Math.min(weekNo(t), t.weeks);
   const st = stageOf(t, det.points || 0);
   const ln = lightName(det.lit);
-  const cur = det.weeks.find((w) => w.from <= now && w.to >= now) || det.weeks[det.weeks.length - 1];
-  const unit = t.unit || K.unit || '';
-  return `<section class="trk-hero" style="--tk:${K.color};--tk2:${K.color2}">
-      <div class="trk-hero-top">
-        <span class="trk-ico">${esc(t.icon || K.icon)}</span>
-        <div><small>${!started ? `يبدأ في ${fmt(t.start_date)}` : ended ? 'انتهى الموسم' : `الأسبوع ${wn} من ${t.weeks}`}</small><h2>${esc(t.title)}</h2></div>
-        <span class="trk-lvl">المستوى ${plan?.level || 1}</span>
+  const season = Math.round((Math.min(Math.max(diff(t.start_date, now) + 1, 0), t.weeks * 7) / (t.weeks * 7)) * 100);
+  return `<section class="trk-card" style="--tk:${K.color};--tk2:${K.color2}">
+      <div class="trk-hero">
+        <div class="trk-hero-top">
+          <span class="trk-ico">${esc(t.icon || K.icon)}</span>
+          <div><small>${t.kind === 'prayer' ? 'مسار الصلاة' : 'مسار القرآن'} · ${now < t.start_date ? `يبدأ ${fmt(t.start_date)}` : ended ? 'انتهى الموسم' : `الأسبوع ${weekNo(t)} من ${t.weeks}`}</small><h2>${esc(t.title)}</h2></div>
+          <span class="trk-lvl">المستوى ${plan?.level || 1}</span>
+        </div>
+        <div class="trk-score"><b class="num">${det.points || 0}</b><span>نقطة</span></div>
+        <div class="trk-plan">
+          <div><small>حدّي الأدنى</small><b>${esc(plan?.min_label || '')}</b></div>
+          <div><small>هدفي</small><b>${esc(plan?.goal_label || '')}</b></div>
+        </div>
+        <div class="trk-season"><div class="trk-sbar"><span style="width:${season}%"></span></div><small>${fmt(t.start_date)} ← ${fmt(trackEnd(t))}</small></div>
       </div>
-      <div class="trk-plan">
-        <div><small>الحدّ الأدنى</small><b>${esc(plan?.min_label || '')}</b></div>
-        <div><small>الهدف</small><b>${esc(plan?.goal_label || '')}</b></div>
+      <div class="trk-body">
+        <div class="trk-build">
+          <div class="trk-visual">${t.kind === 'prayer' ? fortressSvg(st.k, st.pct) : `<span class="garden">${st.icon}</span>`}</div>
+          <div class="trk-build-info">
+            <span class="eyebrow">${K.word}: ${st.name}</span>
+            ${st.next ? `<div class="xp-bar green"><span style="width:${st.pct}%"></span></div><small class="muted">${st.next[1] - (det.points || 0)} نقطة إلى «${st.next[0]}»</small>` : '<small class="good">🏁 أكملت البناء!</small>'}
+            <div class="stage-row">${K.stages.map(([n, need, ic], i) => `<span class="${i <= st.k ? 'on' : ''}" title="${need}">${ic}<i>${n}</i></span>`).join('')}</div>
+          </div>
+        </div>
+        <div class="trk-lightrow">
+          <div class="row"><b>💡 مرتبة النور</b><span class="light-now">${ln ? `${ln[1]} ${ln[0]}` : 'لم يُضئ بعد'}</span></div>
+          <div class="light-ladder">${LIGHT.map(([n, ic], i) => `<span class="${i < det.lit ? 'on' : ''}" title="${n}">${ic}</span>`).join('')}</div>
+        </div>
+        ${plan?.note ? `<p class="trk-note">📝 ${esc(plan.note)}</p>` : ''}
       </div>
-      <div class="trk-season"><div class="trk-sbar"><span style="width:${Math.round((Math.min(Math.max(diff(t.start_date, now) + 1, 0), t.weeks * 7) / (t.weeks * 7)) * 100)}%"></span></div>
-        <small>${fmt(t.start_date)} ← ${fmt(trackEnd(t))}</small></div>
-    </section>
-
-    <section class="card trk-build">
-      <div class="trk-visual">${t.kind === 'prayer' ? fortressSvg(st.k, st.pct) : `<span class="garden">${st.icon}</span>`}</div>
-      <div class="trk-build-info">
-        <span class="eyebrow">${K.word}: ${st.name}</span>
-        <b class="num big">${det.points || 0} <small>نقطة</small></b>
-        ${st.next ? `<div class="xp-bar green"><span style="width:${st.pct}%"></span></div><small class="muted">${st.next[1] - (det.points || 0)} نقطة إلى «${st.next[0]}»</small>` : '<small class="good">🏁 أكملت البناء!</small>'}
-        <div class="stage-row">${K.stages.map(([n, need, ic], i) => `<span class="${i <= st.k ? 'on' : ''}" title="${need}">${ic}<i>${n}</i></span>`).join('')}</div>
-      </div>
-    </section>
-
-    <section class="card trk-light">
-      <div class="row"><h3>💡 مرتبة النور</h3><span class="light-now">${ln ? `${ln[1]} ${ln[0]}` : 'لم يُضئ بعد'}</span></div>
-      <div class="light-ladder">${LIGHT.map(([n, ic], i) => `<span class="${i < det.lit ? 'on' : ''}" title="${n}">${ic}</span>`).join('')}</div>
-      <small class="muted">كل أسبوع مضيء يرفع نورك مرتبة: ${t.goal_days} أيام هدف فأكثر، ودون رجّة.</small>
-    </section>
-
-    ${started && !ended ? logPanel(t, plan, det, unit) : ''}
-    ${cur ? weekCard(t, cur) : ''}
-    ${repairPanel(t, det)}
-    ${det.weeks.length > 1 ? `<section class="card"><h3>📅 أسابيع الموسم</h3><div class="wk-list">${det.weeks.slice().reverse().map((w) => weekRow(t, w)).join('')}</div></section>` : ''}
-    ${calmBoard(t, rows)}
-    ${rulesBox(t)}`;
+    </section>`;
 }
 
 // حصن من أربع طبقات يمتلئ مع النقاط
@@ -180,162 +182,10 @@ function fortressSvg(k, pct) {
   </svg>`;
 }
 
-function weekCard(t, w) {
-  const now = today();
-  const shieldUsed = w.covered > 0;
-  const light = { lit: '💡 أضاء النور هذا الأسبوع!', off: '🌑 لم يُضئ النور هذا الأسبوع', pending: '⏳ النور ينتظر: إصلاح ممكن أو عذر بانتظار المصادقة', building: '' }[w.light];
-  const need = Math.max(0, t.goal_days - w.goal);
-  return `<section class="card trk-week">
-    <div class="row"><h3>🧱 الأسبوع ${w.w}</h3><small class="muted">${fmt(w.from)} ← ${fmt(w.to)}</small></div>
-    <div class="tw-cells">${w.cells.map((c) => {
-      const C = CELL[c.k] || CELL.none;
-      return `<div class="tw ${C.c} ${c.d === now ? 'today' : ''}" title="${esc(C.t + (c.n ? ' — ' + c.n : ''))}"><small>${c.d === now ? 'اليوم' : dayName(c.d)}</small><span>${C.i}${c.v != null && c.v !== '' ? `<i>${fmtNum(c.v)}</i>` : ''}</span></div>`;
-    }).join('')}</div>
-    <div class="tw-stats">
-      <span class="${w.goal >= t.goal_days ? 'ok' : ''}">🎯 أيام الهدف <b>${w.goal}/${t.goal_days}</b></span>
-      <span class="${shieldUsed ? 'used' : 'ok'}">🛡️ الدرع ${shieldUsed ? 'استُعمل' : 'متاح'}</span>
-      <span class="${w.rep_used ? 'used' : 'ok'}">🔧 الإصلاح ${w.rep_used ? 'استُعمل' : 'متاح'}</span>
-      ${w.shakes ? `<span class="bad">🌍 رجّة ×${w.shakes}</span>` : ''}
-    </div>
-    <div class="tw-pts">🧱 الأحجار <b>${w.stones}</b>${w.bonus ? ` · 💡 النور <b>+${w.bonus}</b>` : ''}${w.shakes ? ` · الرجّة <b>−${w.shakes * 10}</b>` : ''} = <b class="num">${w.total}</b> نقطة</div>
-    ${w.light === 'building' ? `<p class="tw-msg">${need ? `💡 ${need === 1 ? 'يوم هدف واحد' : `${need} أيام هدف`} ويُضاء نورك هذا الأسبوع (إن لم تقع رجّة).` : w.shakes ? '🌑 وقعت رجّة هذا الأسبوع: أصلح اليوم إن استطعت.' : '💡 بلغت أيام الهدف! حافظ حتى آخر الأسبوع ليُضاء نورك.'}</p>` : `<p class="tw-msg">${light}</p>`}
-  </section>`;
-}
-const weekRow = (t, w) => `<div class="wk-r"><b>الأسبوع ${w.w}</b><span>${{ lit: '💡', off: '🌑', pending: '⏳', building: '🔨' }[w.light]}</span>
-  <small>🎯 ${w.goal} · 🧱 ${w.stones}${w.bonus ? ` · 💡 +${w.bonus}` : ''}${w.shakes ? ` · −${w.shakes * 10}` : ''}</small><b class="num">${w.total}</b></div>`;
-
-// التسجيل المسائي: نقرة واحدة (أو عدد الصفحات)
-function logPanel(t, plan, det, unit) {
-  const now = today();
-  const y = addDays(now, -1);
-  const cells = det.weeks.flatMap((w) => w.cells);
-  const cellOf = (d) => cells.find((c) => c.d === d);
-  const days = [now];
-  const yc = cellOf(y);
-  if (y >= t.start_date && yc && yc.k === 'open') days.push(y);
-  const sel = days.includes(S.tkDay) ? S.tkDay : now;
-  const c = cellOf(sel);
-  const count = t.mode === 'count';
-  const v = S.tkVal ?? (c?.v != null ? Number(c.v) : 0);
-  const auto = count ? (v >= Number(plan?.goal_value ?? Infinity) ? 'goal' : v >= Number(plan?.min_value ?? Infinity) ? 'min' : 'below') : null;
-  const done = c && !['open', 'missing_shield', 'missing_shake', 'future', 'none'].includes(c.k);
-  return `<section class="card trk-log">
-    <div class="row"><h3>🌙 التسجيل المسائي</h3>${days.length > 1 ? `<div class="seg two mini">${days.map((d) => `<button type="button" data-tk-day="${d}" aria-pressed="${d === sel}">${d === now ? 'اليوم' : 'أمس'}</button>`).join('')}</div>` : ''}</div>
-    ${done ? `<p class="tl-done">سجّلت ${sel === now ? 'اليوم' : 'أمس'}: <b>${(CELL[c.k] || {}).i || ''} ${(CELL[c.k] || {}).t || ''}</b><br><small class="muted">يمكنك التغيير حتى نهاية الغد.</small></p>` : ''}
-    ${count ? `<div class="stepper"><button type="button" class="st-b" data-tk-st="-1">−</button>
-        <output class="st-v"><b>${fmtNum(v)}</b><small>${esc(unit || 'صفحة')}</small></output>
-        <button type="button" class="st-b" data-tk-st="1">+</button></div>
-      <div class="chips st-quick">${[1, 2, 4, 5, 10, 20].map((x) => `<button type="button" class="pill" data-tk-sv="${x}">${x}</button>`).join('')}</div>
-      <p class="tl-auto">${auto === 'goal' ? '✓✓ يوم هدف (+10)' : auto === 'min' ? '✓ حد أدنى (+5)' : '✗ تحت الحد الأدنى'} <small class="muted">· الهدف ${fmtNum(plan?.goal_value ?? 0)}، الحد الأدنى ${fmtNum(plan?.min_value ?? 0)}</small></p>
-      <div class="row nowrap"><button class="btn big" type="button" data-tk-log="count" style="flex:1">حفظ</button><button class="btn ghost" type="button" data-tk-excuse>🤲 معذور</button></div>`
-    : `<div class="tl-btns">
-        <button type="button" class="tl-b goal ${c?.k === 'goal' ? 'on' : ''}" data-tk-log="goal"><b>✓✓</b><span>بلغت هدفي</span><i>+10</i></button>
-        <button type="button" class="tl-b min ${c?.k === 'min' ? 'on' : ''}" data-tk-log="min"><b>✓</b><span>الحدّ الأدنى</span><i>+5</i></button>
-        <button type="button" class="tl-b below ${['shield', 'shake', 'repaired'].includes(c?.k) ? 'on' : ''}" data-tk-log="below"><b>✗</b><span>تحت الحدّ الأدنى</span><i>0/−10</i></button>
-        <button type="button" class="tl-b exc ${['excused', 'excused_wait'].includes(c?.k) ? 'on' : ''}" data-tk-excuse><b>🤲</b><span>معذور</span><i>عذر شرعي</i></button>
-      </div>`}
-    ${S.tkExcuse ? `<div class="tl-excuse"><label>سبب العذر (يراه المشرف ويصادق عليه)<input id="tk-reason" maxlength="200" placeholder="مثال: مرض، سفر…"></label>
-      <div class="row nowrap"><button class="btn small" type="button" data-tk-log="excused">إرسال</button><button class="btn ghost small" type="button" data-tk-excuse-x>إلغاء</button></div></div>` : ''}
-  </section>`;
-}
-
-// الإصلاح: يوم تحت الحد الأدنى (رجّة) خلال آخر يومين، مرة في الأسبوع، بعد يوم هدف
-function repairPanel(t, det) {
-  const now = today();
-  const out = [];
-  for (const w of det.weeks) {
-    if (w.rep_used) continue;
-    for (const c of w.cells) {
-      if (c.k !== 'shake' || c.d < addDays(now, -2)) continue;
-      const cells = det.weeks.flatMap((x) => x.cells);
-      const goalDay = [addDays(c.d, 2), addDays(c.d, 1)].find((d) => d <= now && cells.find((x) => x.d === d && x.k === 'goal'));
-      out.push(`<div class="rp">
-        <span>🔧</span><div><b>إصلاح يوم ${dayName(c.d)} ${fmt(c.d)}</b>
-        <small>إن قضيت الصلوات الفائتة وبلغت هدفك في أحد اليومين التاليين، يصبح هذا اليوم «حدًّا أدنى» (+5) وتزول الرجّة. مرة واحدة في الأسبوع.</small></div>
-        ${goalDay ? `<button class="btn small yellow" type="button" data-tk-repair="${c.d}" data-tk-rd="${goalDay}">قضيت وأصلحت</button>` : '<small class="muted">سجّل يوم هدف أولًا</small>'}
-      </div>`);
-    }
-  }
-  return out.length ? `<section class="card trk-repair"><h3>🔧 الإصلاح متاح</h3>${out.join('')}</section>` : '';
-}
-
-// ترتيب هادئ: حسب مراتب النور (تجنّبًا للتحاسد)، والتفصيل للمشرف
-function calmBoard(t, rows) {
-  if (!rows.length) return '';
-  if (S.me.is_admin && S.tkDetailed) return detailedBoard(t, rows);
-  const groups = [];
-  for (let L = 10; L >= 0; L--) {
-    const list = rows.filter((r) => Math.min(r.lit, 10) === L);
-    if (!list.length) continue;
-    const ln = lightName(L);
-    groups.push(`<div class="cg"><div class="cg-h">${ln ? `${ln[1]} <b>${ln[0]}</b> <small>${L === 1 ? 'أسبوع مضيء' : L === 2 ? 'أسبوعان مضيئان' : `${L} أسابيع مضيئة`}</small>` : '🌱 <b>في الطريق إلى أول نور</b>'}</div>
-      <div class="cg-m">${list.map((r) => `<span class="cg-p ${r.member_id === S.memberId ? 'me' : ''}">${avatar(r.member_id, r.name, r.avatar_url, 'xs')}${esc(r.name)}</span>`).join('')}</div></div>`);
-  }
-  return `<section class="card trk-board">
-    <div class="row"><h3>🌟 رفاق المسار</h3>${S.me.is_admin ? '<button class="link small" type="button" data-tk-detailed>الترتيب المفصّل</button>' : ''}</div>
-    <small class="muted">نعرض المشاركين حسب مراتب النور: «لا تحاسدوا» (رواه مسلم). «فاستبقوا الخيرات» (البقرة: 148).</small>
-    ${groups.join('')}
-  </section>`;
-}
-function detailedBoard(t, rows) {
-  return `<section class="card trk-board"><div class="row"><h3>📊 الترتيب المفصّل</h3><button class="link small" type="button" data-tk-detailed>العرض الهادئ</button></div>
-    <small class="muted">النقاط، ثم أقل أيام تحت الحد الأدنى، ثم أعلى مرتبة نور.</small>
-    <div class="db">${rows.map((r, i) => {
-      const st = stageOf(t, r.points);
-      const ln = lightName(r.lit);
-      return `<div class="db-r"><b class="num">${i + 1}</b>${avatar(r.member_id, r.name, r.avatar_url, 'sm')}<span class="db-n"><b>${esc(r.name)}</b><small>${st.icon} ${st.name} · ${ln ? `${ln[1]} ${ln[0]}` : 'لا نور'} · تحت الحد ${r.below}</small></span><b class="num">${r.points}</b></div>`;
-    }).join('')}</div></section>`;
-}
-
-function rulesBox(t) {
-  const K = kindOf(t);
-  return `<details class="card rules-box"><summary>📖 قواعد ${esc(t.title)}</summary>
-    <p class="quote-s">«أحبُّ الأعمال إلى الله أدومُها وإن قلّ» (متفق عليه)</p>
-    <p>${t.kind === 'prayer' ? 'تبني حصنك خلال الموسم' : 'تزرع بستانك خلال الموسم'}: الثبات أولًا ولو على الحدّ الأدنى، ثم بلوغ الهدف ${t.goal_days} أيام على الأقل في الأسبوع.</p>
-    <table class="rules-t"><tbody>
-      <tr><th>🧱 يوم الهدف</th><td>✓✓ أو يوم معذور (يصادق عليه المشرف)</td><td>+10</td></tr>
-      <tr><th>🧱 يوم الحدّ الأدنى</th><td>✓ أو يوم مُصلَح</td><td>+5</td></tr>
-      <tr><th>💡 نور الأسبوع</th><td>${t.goal_days} أيام هدف فأكثر، ولا يوم تحت الحدّ الأدنى غير مغطّى</td><td>+10 × رقم المرتبة</td></tr>
-      <tr><th>🛡️ الدرع</th><td>يغطّي تلقائيًا أول يوم تحت الحدّ الأدنى في كل أسبوع</td><td>0 بدل العقوبة</td></tr>
-      <tr><th>🔧 الإصلاح</th><td>مرة في الأسبوع: إن قضيت الفائتة وبلغت هدفك خلال اليومين التاليين</td><td>+5</td></tr>
-      <tr><th>🌍 الرجّة</th><td>كل يوم آخر تحت الحدّ الأدنى، ولا يُضاء النور</td><td class="neg">−10</td></tr>
-      <tr><th>⏳ النور المنتظر</th><td>إن وقع اليوم الناقص آخر الأسبوع، ينتظر النور يومين للإصلاح</td><td>—</td></tr>
-      <tr><th>🧯 لا خسارة للماضي</th><td>لا تنزل نقاط الأسبوع عن 0، ولا تُمسّ الأسابيع السابقة</td><td>—</td></tr>
-    </tbody></table>
-    <p class="small muted">مستويات ${K.word}: ${K.stages.map(([n, need]) => `${n} ${need}`).join(' · ')}. مراتب النور: ${LIGHT.map(([n]) => n).join('، ')}.</p>
-    <p class="small muted">النوافل لا تُحتسب في هذا النظام ولا تعوّض فريضة فائتة. اليوم غير المسجَّل بعد أمس يُعدّ تحت الحدّ الأدنى.</p>
-    <p class="quote-s">${K.hadith}</p>
-  </details>`;
-}
-
-async function logTrackDay(t, status, btn) {
-  const plan = myPlan(t);
-  const d = S.tkDay && S.tkDay <= today() ? S.tkDay : today();
-  const row = { track_id: t.id, member_id: S.memberId, day: d, status, note: null, value: null };
-  if (t.mode === 'count' && status !== 'excused') {
-    const v = Number(S.tkVal ?? 0);
-    row.value = v;
-    row.status = v >= Number(plan?.goal_value ?? Infinity) ? 'goal' : v >= Number(plan?.min_value ?? Infinity) ? 'min' : 'below';
-  }
-  if (status === 'excused') {
-    row.note = $('#tk-reason')?.value.trim() || null;
-    if (!row.note) return toast('اكتب سبب العذر.', true);
-  }
-  if (btn) btn.disabled = true;
-  const { error } = await sb.from('track_days').upsert(row, { onConflict: 'track_id,member_id,day' });
-  if (error) { toast(error.message?.includes('وقت') ? error.message : 'تعذّر التسجيل.', true); return render(); }
-  S.tkExcuse = false;
-  S.tkVal = null;
-  if (row.status === 'goal') { FX.float(btn, '+10'); FX.chime(); FX.buzz(); const r = btn?.getBoundingClientRect(); if (r) FX.confetti(40, { x: r.left + r.width / 2, y: r.top }); }
-  else if (row.status === 'min') { FX.float(btn, '+5'); FX.chime(); }
-  else if (row.status === 'excused') toast('أُرسل العذر للمشرف 🤲');
-  else toast('لا بأس، غدًا يوم جديد. والدرع والإصلاح معك 🛡️');
-  await reloadTrack(t.id);
-  render();
-}
 async function reloadTrack(id) {
   const { data } = await sb.rpc('track_board', { p_track: id });
   S.tb[id] = data || [];
+  await loadMyDays();
   checkTrackRewards();
   checkRewards();
 }
@@ -429,10 +279,9 @@ async function adminTracks() {
 
 function trackForm(t) {
   const K = TRACK_KINDS[t.kind || 'prayer'];
-  const count = (t.mode || (t.kind === 'quran' ? 'count' : 'tap')) === 'count';
   return `<form class="card" id="tk-form" style="display:grid;gap:.75rem">
-    <div class="form-head" style="--tc:${K.color}"><span class="tt-ico">${K.icon}</span><div><small>${t.id ? 'تعديل' : 'مسار فردي جديد'}</small><h2>${t.kind === 'quran' ? 'مسار القرآن' : 'مسار الصلاة'}</h2></div></div>
-    ${t.id ? '' : `<div class="seg two"><button type="button" data-tk-kind="prayer" aria-pressed="${t.kind !== 'quran'}">🛡️ الصلاة (حصن النور)</button><button type="button" data-tk-kind="quran" aria-pressed="${t.kind === 'quran'}">📗 القرآن (البستان)</button></div>`}
+    <div class="form-head" style="--tc:${K.color}"><span class="tt-ico">${K.icon}</span><div><small>${t.id ? 'تعديل' : 'مسار جديد'}</small><h2>${t.kind === 'quran' ? 'مسار القرآن' : 'مسار الصلاة'}</h2></div></div>
+    ${t.id ? '' : `<div class="seg two"><button type="button" data-tk-kind="prayer" aria-pressed="${t.kind !== 'quran'}">🛡️ الصلاة</button><button type="button" data-tk-kind="quran" aria-pressed="${t.kind === 'quran'}">📗 القرآن</button></div>`}
     <div class="grid-icon"><label>الرمز<input id="tk-icon" maxlength="16" value="${esc(t.icon || K.icon)}"></label>
       <label>اسم المسار<input id="tk-title" maxlength="80" value="${esc(t.title || K.name)}" required></label></div>
     <div class="grid3">
@@ -440,15 +289,7 @@ function trackForm(t) {
       <label>المدّة (أسابيع)<input type="number" id="tk-weeks" min="1" max="52" value="${t.weeks || 10}"></label>
       <label>أيام الهدف للنور<input type="number" id="tk-gdays" min="1" max="7" value="${t.goal_days || 4}"></label>
     </div>
-    <div class="seg two"><button type="button" data-tk-mode="tap" aria-pressed="${!count}">👆 نقرة: ✓✓ / ✓ / ✗</button><button type="button" data-tk-mode="count" aria-pressed="${count}">🔢 عدد (صفحات…)</button></div>
-    ${count ? `<label>الوحدة<input id="tk-unit" maxlength="20" value="${esc(t.unit || K.unit || 'صفحة')}"></label>` : ''}
-    <fieldset class="box"><legend>الخطة الافتراضية للمشاركين الجدد (تُعدَّل لكل واحد)</legend>
-      <div class="grid2"><label>الحدّ الأدنى<input id="tk-dmin" maxlength="120" value="${esc(t.default_min || K.defMin)}"></label>
-        <label>الهدف<input id="tk-dgoal" maxlength="120" value="${esc(t.default_goal || K.defGoal)}"></label></div>
-      ${count ? `<div class="grid2"><label>قيمة الحدّ الأدنى<input type="number" id="tk-dminv" min="0" step="0.5" value="${t.default_min_value ?? K.minV ?? 1}"></label>
-        <label>قيمة الهدف<input type="number" id="tk-dgoalv" min="0" step="0.5" value="${t.default_goal_value ?? K.goalV ?? 4}"></label></div>` : ''}
-    </fieldset>
-    <label>وصف (اختياري)<input id="tk-desc" maxlength="500" value="${esc(t.description || '')}"></label>
+    <p class="muted small" style="margin:0">${t.kind === 'quran' ? 'التلميذ يُدخل عدد الصفحات كل يوم.' : 'التلميذ يختار كل يوم الصلوات التي صلّاها في وقتها.'} الحدّ الأدنى والأقصى يُحدَّدان لكل تلميذ وحده بعد إدراجه.</p>
     <label class="checkline"><input type="checkbox" id="tk-active" ${t.active !== false ? 'checked' : ''}> مفعّل</label>
     <div class="row"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" data-tk-cancel>إلغاء</button></div>
   </form>`;
@@ -456,14 +297,8 @@ function trackForm(t) {
 function readTrackForm() {
   const f = S.trackEdit;
   if (!f || !$('#tk-form')) return;
-  const val = (id) => $(id)?.value.trim() ?? '';
-  Object.assign(f, {
-    icon: val('#tk-icon'), title: val('#tk-title'), start_date: $('#tk-start').value, weeks: Number($('#tk-weeks').value) || 10,
-    goal_days: Number($('#tk-gdays').value) || 4, default_min: val('#tk-dmin'), default_goal: val('#tk-dgoal'), description: val('#tk-desc'),
-    active: $('#tk-active').checked,
-  });
-  if ($('#tk-unit')) f.unit = val('#tk-unit');
-  if ($('#tk-dminv')) { f.default_min_value = Number($('#tk-dminv').value); f.default_goal_value = Number($('#tk-dgoalv').value); }
+  Object.assign(f, { icon: $('#tk-icon').value.trim(), title: $('#tk-title').value.trim(), start_date: $('#tk-start').value,
+    weeks: Number($('#tk-weeks').value) || 10, goal_days: Number($('#tk-gdays').value) || 4, active: $('#tk-active').checked });
 }
 
 async function trackAdminView(t) {
@@ -489,8 +324,9 @@ async function trackAdminView(t) {
         <span><b>${esc(name[x.member_id] || '')}</b> · ${dayName(x.day)} ${fmt(x.day)}<small>${esc(x.note || '')}</small></span>
         <button class="btn small" type="button" data-tk-exc="${x.member_id}" data-d="${x.day}" data-ok="1">✓ قبول</button>
         <button class="btn danger small" type="button" data-tk-exc="${x.member_id}" data-d="${x.day}" data-ok="0">رفض</button></div>`).join('')}</div>` : ''}
-      ${candidates.length ? `<div><b class="small">+ إدراج مشاركين (بالخطة الافتراضية):</b><div class="chips">${candidates.map((a) => `<button type="button" class="pill" data-tk-enroll="${a.member_id}">${avatar(a.member_id, a.member_name, a.avatar_url, 'xs')} ${esc(a.member_name || a.display_name)}</button>`).join('')}
-        <button type="button" class="pill" data-tk-enroll-all>الكل (${candidates.length})</button></div></div>` : '<p class="small muted" style="margin:0">كل المشاركين المقبولين مُدرَجون.</p>'}
+      ${candidates.length ? `<div><b class="small">+ أدرج تلميذًا وحدّد خطته:</b><div class="chips">${candidates.map((a) => `<button type="button" class="pill ${S.enrollFor === a.member_id ? 'on' : ''}" data-tk-enroll="${a.member_id}">${avatar(a.member_id, a.member_name, a.avatar_url, 'xs')} ${esc(a.member_name || a.display_name)}</button>`).join('')}</div></div>
+        ${S.enrollFor && candidates.some((a) => a.member_id === S.enrollFor) ? planFields(t, null, `<button class="btn small" type="button" data-enroll-save>✓ إدراج بهذه الخطة</button><button class="btn ghost small" type="button" data-enroll-x>إلغاء</button>`) : ''}`
+        : '<p class="small muted" style="margin:0">كل التلاميذ المقبولين مُدرَجون.</p>'}
     </section>
     ${rows.map((r) => {
       const plan = planFor(t.id, r.member_id);
@@ -501,7 +337,7 @@ async function trackAdminView(t) {
       return `<section class="card ta-r">
         <div class="ta-head">${avatar(r.member_id, r.name, r.avatar_url, 'sm')}<div class="ta-n"><b>${esc(r.name)}</b>
           <small>المستوى ${plan?.level || 1} · ${st.icon} ${st.name} · ${ln ? `${ln[1]} ${ln[0]}` : 'لا نور بعد'} · تحت الحد ${r.below}</small></div><b class="num big">${r.points}</b></div>
-        <div class="ta-plan"><span>⬇️ ${esc(plan?.min_label || '')}${count && plan?.min_value != null ? ` (${fmtNum(plan.min_value)})` : ''}</span><span>🎯 ${esc(plan?.goal_label || '')}${count && plan?.goal_value != null ? ` (${fmtNum(plan.goal_value)})` : ''}</span></div>
+        <div class="ta-plan"><span>⬇️ الأدنى: ${esc(plan?.min_label || '')}</span><span>🎯 الأقصى: ${esc(plan?.goal_label || '')}</span>${plan?.note ? `<span>📝 ${esc(plan.note)}</span>` : ''}</div>
         ${w ? `<div class="tw-cells sm">${w.cells.map((c) => {
           const C = CELL[c.k] || CELL.none;
           const can = c.k !== 'future' && c.k !== 'none';
@@ -510,17 +346,30 @@ async function trackAdminView(t) {
         ${S.tkCell?.m === r.member_id ? `<div class="cell-edit"><b>${dayName(S.tkCell.d)} ${fmt(S.tkCell.d)}:</b>
           ${[['goal', '✓✓ هدف'], ['min', '✓ حد أدنى'], ['below', '✗ تحت'], ['excused', '🤲 معذور (مصادَق)']].map(([s, l]) => `<button type="button" class="pill" data-tk-set="${s}">${l}</button>`).join('')}
           <button type="button" class="pill" data-tk-set="clear">مسح</button><button type="button" class="link small" data-tk-cell-x>إغلاق</button></div>` : ''}
-        ${editing ? `<div class="plan-edit" id="pe">
-          <div class="grid2"><label>الحدّ الأدنى<input id="pe-min" maxlength="120" value="${esc(plan?.min_label || '')}"></label><label>الهدف<input id="pe-goal" maxlength="120" value="${esc(plan?.goal_label || '')}"></label></div>
-          ${count ? `<div class="grid2"><label>قيمة الحدّ الأدنى<input type="number" id="pe-minv" min="0" step="0.5" value="${plan?.min_value ?? ''}"></label><label>قيمة الهدف<input type="number" id="pe-goalv" min="0" step="0.5" value="${plan?.goal_value ?? ''}"></label></div>` : ''}
-          <label>ملاحظة المربّي (اختياري)<input id="pe-note" maxlength="300" value="${esc(plan?.note || '')}"></label>
-          <div class="row"><button class="btn small" type="button" data-pe-save="${r.member_id}">حفظ (نفس المستوى)</button>
+        ${editing ? planFields(t, plan, `<button class="btn small" type="button" data-pe-save="${r.member_id}">حفظ</button>
             <button class="btn small yellow" type="button" data-pe-up="${r.member_id}">⬆️ رفع إلى المستوى ${(plan?.level || 1) + 1}</button>
-            <button class="btn ghost small" type="button" data-pe-x>إلغاء</button></div></div>`
+            <button class="btn ghost small" type="button" data-pe-x>إلغاء</button>`)
           : `<div class="row" style="justify-content:flex-start"><button class="btn ghost small" type="button" data-pe="${r.member_id}">✏️ الخطة والمستوى</button>
             <button class="btn danger small" type="button" data-tk-unenroll="${r.member_id}" data-n="${esc(r.name)}">إزالة من المسار</button></div>`}
       </section>`;
     }).join('') || '<div class="card empty"><p class="muted">لا يوجد مشاركون في هذا المسار بعد.</p></div>'}`;
+}
+
+// خطة تلميذ: الحدّ الأدنى والأقصى (عدد صلوات أو صفحات)
+function planFields(t, plan, buttons) {
+  const w = t.kind === 'prayer' ? 'صلوات' : 'صفحات';
+  return `<div class="plan-edit" id="pe">
+    <div class="grid2"><label>الحدّ الأدنى (${w} يوميًا)<input type="number" id="pe-minv" min="0" max="${t.kind === 'prayer' ? 5 : 604}" step="1" value="${planMin(t, plan)}"></label>
+      <label>الحدّ الأقصى / الهدف (${w})<input type="number" id="pe-goalv" min="1" max="${t.kind === 'prayer' ? 5 : 604}" step="1" value="${planGoal(t, plan)}"></label></div>
+    <label>ملاحظة المرافق (اختياري، يراها التلميذ)<input id="pe-note" maxlength="300" value="${esc(plan?.note || '')}"></label>
+    <div class="row">${buttons}</div></div>`;
+}
+function readPlan(t) {
+  const min = Math.max(0, Number($('#pe-minv').value) || 0);
+  const goal = Math.max(1, Number($('#pe-goalv').value) || 1);
+  if (min > goal) { toast('الحدّ الأدنى أكبر من الأقصى.', true); return null; }
+  const L = planLabels(t.kind, min, goal);
+  return { min_value: min, goal_value: goal, min_label: L.min, goal_label: L.goal, note: $('#pe-note').value.trim() || null };
 }
 
 // ---------- الإدارة: التحديات الجماعية ----------
@@ -560,32 +409,8 @@ function bindTracks(v) {
     S.tkDay = null;
     S.tkVal = null;
     go('track');
-    if (b.dataset.exc) { S.tkExcuse = true; render(); }
   }));
   v.querySelectorAll('[data-tk-sel]').forEach((b) => b.addEventListener('click', () => { S.trackId = Number(b.dataset.tkSel); S.tkDay = null; S.tkVal = null; render(); }));
-  v.querySelectorAll('[data-tk-day]').forEach((b) => b.addEventListener('click', () => { S.tkDay = b.dataset.tkDay; S.tkVal = null; render(); }));
-  const cur = () => S.tracks.find((t) => t.id === S.trackId);
-  v.querySelectorAll('[data-tk-st]').forEach((b) => b.addEventListener('click', () => {
-    const t = cur();
-    const c = (myTrackRow(t)?.detail?.weeks || []).flatMap((w) => w.cells).find((x) => x.d === (S.tkDay || today()));
-    S.tkVal = Math.max(0, Math.min(200, Number(S.tkVal ?? c?.v ?? 0) + Number(b.dataset.tkSt)));
-    render();
-  }));
-  v.querySelectorAll('[data-tk-sv]').forEach((b) => b.addEventListener('click', () => { S.tkVal = Number(b.dataset.tkSv); render(); }));
-  v.querySelectorAll('[data-tk-log]').forEach((b) => b.addEventListener('click', () => logTrackDay(cur(), b.dataset.tkLog === 'count' ? 'count' : b.dataset.tkLog, b)));
-  v.querySelectorAll('[data-tk-excuse]').forEach((b) => b.addEventListener('click', () => { S.tkExcuse = true; render(); }));
-  $('[data-tk-excuse-x]')?.addEventListener('click', () => { S.tkExcuse = false; render(); });
-  v.querySelectorAll('[data-tk-repair]').forEach((b) => b.addEventListener('click', async () => {
-    b.disabled = true;
-    const { error } = await sb.from('track_days').update({ repaired_on: b.dataset.tkRd }).match({ track_id: S.trackId, member_id: S.memberId, day: b.dataset.tkRepair });
-    if (error) { toast(error.message || 'تعذّر الإصلاح.', true); return render(); }
-    FX.chime(true);
-    toast('🔧 أُصلح اليوم: «وأتبع السيئةَ الحسنةَ تمحُها» (الترمذي)');
-    await reloadTrack(S.trackId);
-    render();
-  }));
-  v.querySelectorAll('[data-tk-detailed]').forEach((b) => b.addEventListener('click', () => { S.tkDetailed = !S.tkDetailed; render(); }));
-
   // التحديات الجماعية
   v.querySelectorAll('[data-gr-st]').forEach((b) => b.addEventListener('click', () => {
     const id = Number(b.dataset.gr);
@@ -634,23 +459,21 @@ function bindTracks(v) {
   v.querySelectorAll('[data-tk-new]').forEach((b) => b.addEventListener('click', () => { S.trackEdit = { kind: 'prayer', mode: 'tap', start_date: today(), weeks: 10, goal_days: 4, active: true }; render(); window.scrollTo({ top: 0 }); }));
   v.querySelectorAll('[data-tk-edit]').forEach((b) => b.addEventListener('click', () => { S.trackEdit = { ...S.tracks.find((t) => t.id === Number(b.dataset.tkEdit)) }; render(); window.scrollTo({ top: 0 }); }));
   v.querySelectorAll('[data-tk-kind]').forEach((b) => b.addEventListener('click', () => {
-    const k = b.dataset.tkKind;
-    const K = TRACK_KINDS[k];
-    S.trackEdit = { ...S.trackEdit, kind: k, mode: k === 'quran' ? 'count' : 'tap', icon: K.icon, title: K.name, unit: K.unit || null, default_min: K.defMin, default_goal: K.defGoal, default_min_value: K.minV ?? null, default_goal_value: K.goalV ?? null };
+    const K = TRACK_KINDS[b.dataset.tkKind];
+    readTrackForm();
+    S.trackEdit = { ...S.trackEdit, kind: b.dataset.tkKind, icon: K.icon, title: K.name };
     render();
   }));
-  v.querySelectorAll('[data-tk-mode]').forEach((b) => b.addEventListener('click', () => { readTrackForm(); S.trackEdit.mode = b.dataset.tkMode; render(); }));
   v.querySelectorAll('[data-tk-cancel]').forEach((b) => b.addEventListener('click', () => { S.trackEdit = null; render(); }));
   $('#tk-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     readTrackForm();
     const f = S.trackEdit;
+    const K = TRACK_KINDS[f.kind || 'prayer'];
     const row = {
-      kind: f.kind || 'prayer', title: f.title, icon: firstIcon(f.icon), description: f.description || null, start_date: f.start_date || today(),
-      weeks: Math.max(1, Math.min(52, f.weeks)), goal_days: Math.max(1, Math.min(7, f.goal_days)), mode: f.mode || 'tap',
-      unit: f.mode === 'count' ? f.unit || 'صفحة' : null, default_min: f.default_min || null, default_goal: f.default_goal || null,
-      default_min_value: f.mode === 'count' ? f.default_min_value ?? null : null, default_goal_value: f.mode === 'count' ? f.default_goal_value ?? null : null,
-      active: f.active,
+      kind: f.kind || 'prayer', title: f.title, icon: firstIcon(f.icon), start_date: f.start_date || today(),
+      weeks: Math.max(1, Math.min(52, f.weeks)), goal_days: Math.max(1, Math.min(7, f.goal_days)), mode: 'count', unit: K.unit,
+      default_min: K.defMin, default_goal: K.defGoal, default_min_value: K.minV, default_goal_value: K.goalV, active: f.active,
     };
     if (!row.title) return toast('اسم المسار إجباري.', true);
     const { error } = f.id ? await sb.from('tracks').update(row).eq('id', f.id) : await sb.from('tracks').insert(row);
@@ -673,19 +496,18 @@ function bindTracks(v) {
   v.querySelectorAll('[data-tk-admin]').forEach((b) => b.addEventListener('click', () => { S.trackAdmin = Number(b.dataset.tkAdmin); S.planEdit = null; S.tkCell = null; render(); window.scrollTo({ top: 0 }); }));
   v.querySelectorAll('[data-tk-back]').forEach((b) => b.addEventListener('click', () => { S.trackAdmin = null; S.planEdit = null; S.tkCell = null; render(); }));
   const t = S.tracks.find((x) => x.id === S.trackAdmin);
-  const enroll = async (ids) => {
-    const rows = ids.map((mid) => ({ track_id: t.id, member_id: mid, level: 1, min_label: t.default_min || kindOf(t).defMin, goal_label: t.default_goal || kindOf(t).defGoal,
-      min_value: t.mode === 'count' ? t.default_min_value : null, goal_value: t.mode === 'count' ? t.default_goal_value : null, from_day: t.start_date > today() ? t.start_date : today() }));
-    const { error } = await sb.from('track_plans').insert(rows);
+  v.querySelectorAll('[data-tk-enroll]').forEach((b) => b.addEventListener('click', () => { S.enrollFor = S.enrollFor === Number(b.dataset.tkEnroll) ? null : Number(b.dataset.tkEnroll); render(); }));
+  $('[data-enroll-x]')?.addEventListener('click', () => { S.enrollFor = null; render(); });
+  $('[data-enroll-save]')?.addEventListener('click', async (e) => {
+    const p = readPlan(t);
+    if (!p) return;
+    e.currentTarget.disabled = true;
+    const { error } = await sb.from('track_plans').insert({ ...p, track_id: t.id, member_id: S.enrollFor, level: 1, from_day: t.start_date > today() ? t.start_date : today() });
     if (error) return toast(error.message, true);
-    toast(`أُدرج ${ids.length} في المسار`);
+    S.enrollFor = null;
+    toast('أُدرج التلميذ بخطته');
     await loadTracks();
     render();
-  };
-  v.querySelectorAll('[data-tk-enroll]').forEach((b) => b.addEventListener('click', () => { b.disabled = true; enroll([Number(b.dataset.tkEnroll)]); }));
-  $('[data-tk-enroll-all]')?.addEventListener('click', (e) => {
-    e.currentTarget.disabled = true;
-    enroll([...v.querySelectorAll('[data-tk-enroll]')].map((x) => Number(x.dataset.tkEnroll)));
   });
   v.querySelectorAll('[data-tk-unenroll]').forEach((b) => b.addEventListener('click', () => {
     S.pending = { label: `إزالة ${b.dataset.n} من «${t.title}»؟ تُحذف خطته وتسجيلاته فيه.`, run: async () => {
@@ -716,15 +538,12 @@ function bindTracks(v) {
   }));
   v.querySelectorAll('[data-pe]').forEach((b) => b.addEventListener('click', () => { S.planEdit = Number(b.dataset.pe); render(); }));
   $('[data-pe-x]')?.addEventListener('click', () => { S.planEdit = null; render(); });
-  const planRow = () => ({
-    min_label: $('#pe-min').value.trim(), goal_label: $('#pe-goal').value.trim(), note: $('#pe-note').value.trim() || null,
-    min_value: $('#pe-minv') ? Number($('#pe-minv').value) : null, goal_value: $('#pe-goalv') ? Number($('#pe-goalv').value) : null,
-  });
+  const planRow = () => readPlan(t);
   $('[data-pe-save]')?.addEventListener('click', async (e) => {
     const mid = Number(e.currentTarget.dataset.peSave);
     const p = planFor(t.id, mid);
     const row = planRow();
-    if (!row.min_label || !row.goal_label) return toast('الحدّ الأدنى والهدف إجباريان.', true);
+    if (!row) return;
     const { error } = await sb.from('track_plans').update(row).eq('id', p.id);
     if (error) return toast(error.message, true);
     S.planEdit = null;
@@ -736,7 +555,7 @@ function bindTracks(v) {
     const mid = Number(e.currentTarget.dataset.peUp);
     const p = planFor(t.id, mid);
     const row = planRow();
-    if (!row.min_label || !row.goal_label) return toast('الحدّ الأدنى والهدف إجباريان.', true);
+    if (!row) return;
     const day = today() > t.start_date ? today() : t.start_date;
     const same = S.plans.find((x) => x.track_id === t.id && x.member_id === mid && x.from_day === day);
     const { error } = same

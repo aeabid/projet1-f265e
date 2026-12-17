@@ -983,3 +983,54 @@ button.stat:active { transform: scale(.96); }
 .auth-foot { margin: 0; text-align: center; color: var(--muted); font-size: .78rem; }
 .welcome.still .hd i { animation: none; background: var(--good); border-color: var(--good); color: #fff; }
 .welcome.still .hd-flame { animation: none; }
+
+/* ===== v6: البساطة ===== */
+/* بطاقات الصلاة والقرآن على الرئيسية */
+.hcard { gap: .75rem; padding-bottom: .8rem; }
+.hc-pts { display: grid; justify-items: center; line-height: 1.1; flex: none; }
+.hc-pts b { font-size: 1.35rem; color: var(--tc); }
+.hc-pts small { font-size: .7rem; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.hc-msg { margin: 0; text-align: center; color: var(--muted); font-weight: 700; background: var(--soft); border-radius: 12px; padding: .5rem; }
+.hc-hint { margin: -.2rem 0 0; text-align: center; font-size: .78rem; color: var(--muted); }
+.dc.low .dc-c { background: #ffe8f0; border-color: #f3a8c4; }
+.dc.low .dc-c b { color: var(--pink); }
+.dc.shielded .dc-c { background: #e3efff; border-color: #9cc2f5; }
+.dc.exc .dc-c { background: #fff4d6; border-color: #f0cf7a; }
+.dc.full .cnt, .dc.full .dc-c b { color: #fff; }
+.tp-exc { justify-self: stretch; }
+.tp-exc.on { background: #fff4d6; border-color: #f0cf7a; color: #7a4b00; }
+.pill.on { background: var(--purple); border-color: var(--purple); color: #fff; }
+
+/* صفحة «مساري»: بطاقة واحدة واضحة */
+.trk-card { --tk: #1f6f5c; --tk2: #2f9a7e; background: var(--card); border-radius: 26px; overflow: hidden; box-shadow: var(--shadow-lg); border: 1px solid var(--line); }
+.trk-card .trk-hero { border-radius: 0; box-shadow: none; padding: 1.1rem 1.1rem 1rem; }
+.trk-score { display: flex; align-items: baseline; justify-content: center; gap: .4rem; z-index: 1; }
+.trk-score b { font-size: 3.4rem; line-height: 1; color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.18); }
+.trk-score span { font-size: 1rem; opacity: .9; font-weight: 700; }
+.trk-body { padding: 1rem 1.1rem 1.1rem; display: grid; gap: 1rem; }
+.trk-body .trk-build { display: flex; align-items: center; gap: 1rem; }
+.trk-lightrow { display: grid; gap: .5rem; border-top: 1px solid var(--line); padding-top: .9rem; }
+.trk-lightrow b { color: var(--title); font-family: var(--display); }
+.trk-note { margin: 0; background: var(--soft); border-radius: 14px; padding: .55rem .8rem; font-size: .9rem; }
+.trk-card + .trk-card { margin-top: .2rem; }
+
+/* المحادثة */
+.chat-av { width: 46px; height: 46px; border-radius: 15px; background: var(--soft); display: grid; place-items: center; font-size: 1.5rem; flex: none; }
+.chat { display: grid; gap: .45rem; padding-bottom: 5.5rem; align-content: start; min-height: 40vh; }
+.cm { max-width: 82%; padding: .55rem .85rem .35rem; border-radius: 18px; line-height: 1.6; box-shadow: var(--shadow); animation: rise .25s var(--ease) both; }
+.cm p { margin: 0; overflow-wrap: anywhere; }
+.cm small { display: block; font-size: .68rem; opacity: .7; margin-top: .15rem; }
+.cm.me { justify-self: start; background: var(--purple); color: #fff; border-end-start-radius: 6px; }
+.cm.them { justify-self: end; background: var(--card); border: 1px solid var(--line); border-end-end-radius: 6px; }
+.cm-day { justify-self: center; font-size: .72rem; color: var(--muted); background: var(--soft); border-radius: 999px; padding: .1rem .7rem; margin: .4rem 0; }
+.chat-empty { display: grid; justify-items: center; gap: .3rem; text-align: center; padding: 2.5rem 1rem; color: var(--muted); }
+.chat-empty span { font-size: 2.6rem; }
+.chat-empty b { color: var(--title); font-family: var(--display); font-size: 1.15rem; }
+.chat-in { position: fixed; inset-inline: 0; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); z-index: 9; display: flex; gap: .5rem; align-items: flex-end;
+  padding: .55rem max(16px, env(safe-area-inset-left, 0px)); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); max-width: 720px; margin: 0 auto; }
+.chat-in textarea { flex: 1; resize: none; border-radius: 20px; padding: .6rem .9rem; min-height: 46px; max-height: 140px; background: var(--card); }
+.chat-in .btn { width: 46px; height: 46px; padding: 0; border-radius: 50%; flex: none; }
+.chat-in .btn .i { width: 22px; height: 22px; transform: scaleX(-1); }
+.ch-card.inbox { grid-template-columns: auto minmax(0, 1fr) auto; }
+.ch-card.inbox.unread .ch-body b::after { content: ' •'; color: var(--pink); }
+.task-links { grid-template-columns: 1fr; }

@@ -599,8 +599,9 @@ function cleanupPlayers() { players.forEach((p) => { clearInterval(p.timer); try
 async function render() {
   cleanupPlayers();
   $('#pop')?.remove();
+  $('#tpop')?.remove();
   if (!S.me.is_admin && S.me.status && S.me.status !== 'approved') return renderPending();
-  const navTab = ['habits', 'group'].includes(S.tab) ? 'today' : S.tab;
+  const navTab = ['habits', 'group', 'task'].includes(S.tab) ? 'today' : S.tab;
   document.querySelectorAll('#nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === navTab)));
   $('#view').dataset.page = S.tab;
   $('#tab-admin').hidden = !S.me.is_admin;
@@ -620,6 +621,8 @@ async function render() {
   else if (S.tab === 'today') v.innerHTML = renderHome();
   else if (S.tab === 'habits') v.innerHTML = S.openId ? renderMonth(S.challenges.find((c) => c.id === S.openId)) : renderHabits();
   else if (S.tab === 'group') v.innerHTML = groupPage();
+  else if (S.tab === 'task') v.innerHTML = taskPage();
+  else if (S.tab === 'chat') v.innerHTML = await renderChat();
   else if (S.tab === 'quests') v.innerHTML = renderQuests();
   else if (S.tab === 'track') v.innerHTML = renderTracks();
   else if (S.tab === 'board') v.innerHTML = await renderBoard();
@@ -629,6 +632,8 @@ async function render() {
   bind();
   mountPlayers();
   if (S.pop) showPop();
+  if (S.tpop) showTPop();
+  refreshChatDot();
   if (S.pending) document.querySelector('.confirm')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   if (S.qz && $('#quiz-box')) { if (S.qz.i === undefined) startQuiz(S.challenges.find((x) => x.id === S.qz.cid)); else drawQuiz(); }
 }
@@ -812,7 +817,7 @@ function taskCard(c, week) {
     ${videoBlock(c)}
     <div class="task-links">
       <button type="button" class="tlink" data-open="${c.id}">${ICON.cal}<span>تقدّم الشهر</span></button>
-      <button type="button" class="tlink" data-rank="${c.id}">${ICON.trophy}<span>${r?.points ? `ترتيبي ${r.rank} من ${r.count}` : 'الترتيب'}</span></button>
+
     </div>
   </section>`;
 }
@@ -944,7 +949,7 @@ function questState(c) {
   return { vid, watched, opened, needVideo, needPdf, quiz, quizOk, ready: !needVideo && !needPdf && quizOk };
 }
 
-function renderQuests() {
+function renderQuests(only = null) {
   const now = today();
   const list = quests();
   const open = list.filter((c) => !onceDone(c) && (!c.end_date || c.end_date >= now));
@@ -986,6 +991,7 @@ function renderQuests() {
       </div>` : ''}
     </section>`;
   };
+  if (only) { const c = S.challenges.find((x) => x.id === only); return c ? card(c) : ''; }
   return `
     <section class="banner">
       <div><span class="pill-yellow">تحديات خاصة</span><h2>اقرأ، شاهد، أجب، وأرسل!</h2><p>كل تحدٍّ يُنجز مرة واحدة ويضيف نقاطًا لترتيبك.</p></div>
@@ -1482,6 +1488,8 @@ function challengeForm(c) {
   return `<form class="card" id="ch-form" style="display:grid;gap:.8rem">
     <div class="form-head" style="--tc:${t.color}"><span class="tt-ico">${t.icon}</span><div><small>${c.id ? 'تعديل' : 'مهمة جديدة'}</small><h2>${t.name}</h2></div>
       ${c.id ? '' : '<button class="link small" type="button" id="f-retype">تغيير النوع</button>'}</div>
+    <label>لمن هذه المهمة؟<select id="f-member"><option value="">كل التلاميذ</option>${(S.accounts || []).filter((a) => a.status === 'approved' && a.member_id)
+      .map((a) => `<option value="${a.member_id}" ${Number(c.member_id) === a.member_id ? 'selected' : ''}>👤 ${esc(a.member_name || a.display_name)}</option>`).join('')}</select></label>
     ${c.type === 'custom' || c.type === 'video' ? `<div class="seg two" role="radiogroup" aria-label="التكرار">
       <button type="button" data-kind="daily" aria-pressed="${kind === 'daily'}">🔁 كل يوم</button>
       <button type="button" data-kind="once" aria-pressed="${kind === 'once'}">🎯 مرة واحدة</button></div>` : ''}
@@ -1519,6 +1527,7 @@ function readForm() {
   f.start_date = $('#f-start').value;
   f.end_date = $('#f-end').value;
   f.active = $('#f-active').checked;
+  f.member_id = $('#f-member')?.value ? Number($('#f-member').value) : null;
   const picked = [...document.querySelectorAll('[data-item]:checked')].map((x) => x.value);
   if (f.type === 'prayer') f.items = [...PRAYERS, ...SUNAN].filter((x) => picked.includes(x));
   if (f.type === 'adhkar') f.items = [...ADHKAR.filter((x) => picked.includes(x)), ...$('#f-items-extra').value.split('\n').map((x) => x.trim()).filter(Boolean)].slice(0, 10);
@@ -1550,6 +1559,7 @@ async function renderAdmin() {
   const details = c && S.admTab === 'tasks' ? await adminDetails(c) : '';
   const titles = new Set(S.challenges.map((x) => x.title.trim()));
   const { data: accounts } = await sb.rpc('admin_accounts');
+  S.accounts = accounts || [];
   const acc = accounts || [];
   const waiting = acc.filter((a) => a.status === 'pending');
   const others = acc.filter((a) => a.status !== 'pending');
@@ -1573,7 +1583,7 @@ async function renderAdmin() {
         .map((x, i) => `<div class="admin-task">
             <span class="task-ico">${esc(x.icon || '⭐')}</span>
             <div style="min-width:0"><b>${esc(x.title)}</b> ${x.active ? '' : '<span class="tag soft">متوقفة</span>'}
-              <div class="small muted">${TYPES[x.type]?.icon || ''} ${TYPES[x.type]?.name || ''} · ${x.kind === 'once' ? 'مرة واحدة' : 'يومية'} · ⭐ ${x.points ?? 1}${x.items ? ` لكل عنصر (${x.items.length})` : ''}${x.pdf_url ? ' · 📄' : ''}${youtubeId(x.video_url) ? ' · 🎬' : ''}${x.quiz?.q ? ' · ❓' : ''} · من ${fmt(x.start_date)}${x.end_date ? ` إلى ${fmt(x.end_date)}` : ''}</div></div>
+              <div class="small muted">${x.member_id ? `👤 ${esc((S.accounts || []).find((a) => a.member_id === x.member_id)?.member_name || 'تلميذ')} · ` : '👥 الجميع · '}${TYPES[x.type]?.icon || ''} ${TYPES[x.type]?.name || ''} · ${x.kind === 'once' ? 'مرة واحدة' : 'يومية'} · ⭐ ${x.points ?? 1}${x.items ? ` لكل عنصر (${x.items.length})` : ''}${x.pdf_url ? ' · 📄' : ''}${youtubeId(x.video_url) ? ' · 🎬' : ''}${x.quiz?.q ? ' · ❓' : ''} · من ${fmt(x.start_date)}${x.end_date ? ` إلى ${fmt(x.end_date)}` : ''}</div></div>
             <div class="row nowrap">
               <button class="icon-btn sm" type="button" data-move="${x.id}" data-dir="-1" ${i ? '' : 'disabled'} aria-label="إلى الأعلى">▲</button>
               <button class="icon-btn sm" type="button" data-move="${x.id}" data-dir="1" ${i < S.challenges.length - 1 ? '' : 'disabled'} aria-label="إلى الأسفل">▼</button>
@@ -1949,6 +1959,7 @@ function bind() {
   bindAdmin(v);
   bindTracks(v);
   bindHome(v);
+  bindChat(v);
   v.querySelectorAll('[data-adm]').forEach((b) => b.addEventListener('click', () => { S.admTab = b.dataset.adm; S.pending = null; render(); }));
   $('#p-yes')?.addEventListener('click', async () => { const p = S.pending; S.pending = null; await p.run(); render(); });
   $('#p-no')?.addEventListener('click', () => { S.pending = null; render(); });
@@ -2050,6 +2061,7 @@ function bindAdmin(v) {
       start_date: f.start_date || today(), end_date: f.end_date || null, active: f.active,
       points: Math.max(0, Math.min(1000, Number(f.points) || 0)), video_url: f.video_url || null,
       items: kind === 'daily' && f.items?.length > 1 ? f.items : null, pdf_url: f.type === 'book' ? f.pdf_url || null : null,
+      member_id: f.member_id || null,
       quiz: kind === 'once' ? f.quiz || null : null, meta: f.meta && Object.keys(f.meta).length ? JSON.parse(JSON.stringify(f.meta)) : null,
     };
     if (!row.title) return toast('العنوان إجباري.', true);
@@ -2168,6 +2180,9 @@ function go(tab) {
   S.trackEdit = null;
   S.groupEdit = null;
   S.tkExcuse = false;
+  S.tpop = null;
+  S.chatWith = tab === 'chat' ? S.chatWith : null;
+  clearInterval(S.chatTimer);
   render();
   window.scrollTo({ top: 0 });
 }
