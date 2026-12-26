@@ -32,6 +32,13 @@ const CELL = {
   none: { i: '', c: 'none', t: 'قبل بداية مسارك' },
 };
 const MILESTONES = [[25, '🥉'], [50, '🥈'], [75, '🥇'], [100, '🏆']];
+// نوافل يمكن أن يضيفها المرافق إلى خطة الصلاة (عدد مرات في الأسبوع)
+const NAWAFIL = ['قيام الليل', 'الشفع والوتر', 'سنّة الفجر', 'الضحى', 'الرواتب', 'صيام نافلة'];
+const NAFL_ICON = { 'قيام الليل': '🌌', 'الشفع والوتر': '✨', 'سنّة الفجر': '🌅', 'الضحى': '🌞', 'الرواتب': '🕌', 'صيام نافلة': '🌙' };
+const planGD = (t, p) => Number(p?.goal_days || t.goal_days || 4);
+const planNafl = (p) => (Array.isArray(p?.nawafil) ? p.nawafil : []).filter((x) => x?.n);
+const timesW = (n) => (Number(n) === 1 ? 'مرة' : Number(n) === 2 ? 'مرتان' : `${n} مرات`);
+const thisWeek = (det) => (det?.weeks || []).find((x) => x.from <= today() && x.to >= today());
 
 const kindOf = (t) => TRACK_KINDS[t.kind] || TRACK_KINDS.prayer;
 // عدد ووحدة بالعربية: صلاة واحدة، صلاتان، 3 صلوات، 11 صلاة / صفحة واحدة، صفحتان، 3 صفحات
@@ -79,6 +86,7 @@ async function loadTracks() {
   S.plans = plans || [];
   S.groups = (gs || []).map((g) => ({ ...g, icon: firstIcon(g.icon) }));
   S.gmembers = gm || [];
+  await loadSessions();
   const mine = S.tracks.filter((t) => t.active && myPlan(t));
   const live = S.groups.filter((g) => g.active && g.start_date <= today());
   const [tb, gb] = await Promise.all([
@@ -91,8 +99,17 @@ async function loadTracks() {
   S.gb = {};
   live.forEach((g, i) => (S.gb[g.id] = gb[i].data || []));
 }
+async function loadSessions() {
+  const [{ data: ss }, { data: att }] = await Promise.all([
+    sb.from('group_sessions').select('*').order('day').order('id'),
+    S.memberId ? sb.from('group_logs').select('id, challenge_id, session_id, member_id, day').eq('member_id', S.memberId).not('session_id', 'is', null) : { data: [] },
+  ]);
+  S.gsess = ss || [];
+  S.att = Object.fromEntries((att || []).map((l) => [l.session_id, l]));
+}
+const sessionsOf = (g) => (S.gsess || []).filter((x) => x.challenge_id === g.id);
 async function loadMyDays() {
-  const { data } = S.memberId ? await sb.from('track_days').select('track_id, day, status, value, items, note, excuse_ok').eq('member_id', S.memberId) : { data: [] };
+  const { data } = S.memberId ? await sb.from('track_days').select('track_id, day, status, value, items, extras, note, excuse_ok').eq('member_id', S.memberId) : { data: [] };
   S.tdays = Object.fromEntries((data || []).map((d) => [`${d.track_id}|${d.day}`, d]));
 }
 const myDay = (t, d) => S.tdays?.[`${t.id}|${d}`];
@@ -137,7 +154,7 @@ function trackView(t) {
   const st = stageOf(t, det.points || 0);
   const ln = lightName(det.lit);
   const season = Math.round((Math.min(Math.max(diff(t.start_date, now) + 1, 0), t.weeks * 7) / (t.weeks * 7)) * 100);
-  return `<section class="trk-card" style="--tk:${K.color};--tk2:${K.color2}">
+  return `${goalBox(t, plan, det)}<section class="trk-card" style="--tk:${K.color};--tk2:${K.color2}">
       <div class="trk-hero">
         <div class="trk-hero-top">
           <span class="trk-ico">${esc(t.icon || K.icon)}</span>
@@ -145,10 +162,6 @@ function trackView(t) {
           <span class="trk-lvl">المستوى ${plan?.level || 1}</span>
         </div>
         <div class="trk-score"><b class="num">${det.points || 0}</b><span>نقطة</span></div>
-        <div class="trk-plan">
-          <div><small>حدّي الأدنى</small><b>${esc(plan?.min_label || '')}</b></div>
-          <div><small>هدفي</small><b>${esc(plan?.goal_label || '')}</b></div>
-        </div>
         <div class="trk-season"><div class="trk-sbar"><span style="width:${season}%"></span></div><small>${fmt(t.start_date)} ← ${fmt(trackEnd(t))}</small></div>
       </div>
       <div class="trk-body">
@@ -167,6 +180,29 @@ function trackView(t) {
         ${plan?.note ? `<p class="trk-note">📝 ${esc(plan.note)}</p>` : ''}
       </div>
     </section>`;
+}
+
+// تحدّي التلميذ بوضوح: المدّة، الحدّ الأدنى، الهدف اليومي، هدف الأسبوع، النوافل، والغاية آخر الموسم
+function goalBox(t, plan, det) {
+  const K = kindOf(t);
+  const now = today();
+  const w = thisWeek(det);
+  const left = Math.max(0, diff(now, trackEnd(t)));
+  const gd = planGD(t, plan);
+  const L = planLabels(t.kind, planMin(t, plan), planGoal(t, plan));
+  const nw = Object.fromEntries((w?.nawafil || []).map((x) => [x.n, x.c]));
+  const row = (ic, title, sub, prog = '') => `<div class="gb-row"><span class="gb-i">${ic}</span><div><b>${title}</b><small>${sub}</small></div>${prog}</div>`;
+  const prog = (a, b) => `<span class="gb-prog ${a >= b ? 'ok' : ''}">${a >= b ? '✓ ' : ''}${fmtNum(a)}/${fmtNum(b)}</span>`;
+  const last = K.stages[K.stages.length - 1];
+  return `<section class="goal-box" style="--tk:${K.color}">
+    <h3>🎯 تحدّيك في ${esc(t.title)}</h3>
+    ${row('📅', 'المدّة', `${t.weeks} أسابيع: من ${fmt(t.start_date)} إلى ${fmt(trackEnd(t))}${now < t.start_date ? ` · يبدأ بعد ${diff(now, t.start_date)} يومًا` : now > trackEnd(t) ? ' · انتهى' : ` · الأسبوع ${weekNo(t)} · باقي ${left} يومًا`}`)}
+    ${row('⬇️', 'حدّي الأدنى كل يوم', `${L.min}${t.kind === 'prayer' ? ' في وقتها' : ''} ← +5`)}
+    ${row('🎯', 'هدفي كل يوم', `${L.goal} ← +10`)}
+    ${row('💡', 'هدفي كل أسبوع', `${gd} ${gd <= 2 ? (gd === 1 ? 'يوم هدف' : 'يوما هدف') : 'أيام هدف'} على الأقل، دون رجّة ← يضيء نور الأسبوع`, w ? prog(w.goal, gd) : '')}
+    ${planNafl(plan).map((x) => row(NAFL_ICON[x.n] || '🌙', x.n, `${timesW(x.w)} في الأسبوع ← +2 لكل مرة، و+10 عند بلوغها`, w ? prog(nw[x.n] || 0, x.w) : '')).join('')}
+    ${row('🏁', 'غايتي آخر الموسم', `أن أبلغ هدفي كل يوم، وأبني «${last[0]}» ${last[2]} (${last[1]} نقطة)، وأصل إلى «نور على نور» 🌟`)}
+  </section>`;
 }
 
 // حصن من أربع طبقات يمتلئ مع النقاط
@@ -216,6 +252,9 @@ function groupCard(g, onPage = false) {
   const open = S.grOpen === g.id;
   const left = g.end_date ? diff(now, g.end_date) : null;
   const teams = g.teams || [];
+  const ses = g.mode === 'sessions';
+  const sess = ses ? sessionsOf(g) : [];
+  const held = sess.filter((x) => x.day <= now);
   const teamRows = teams.map((tm) => {
     const ms = rows.filter((r) => r.team === tm);
     const sum = ms.reduce((a, r) => a + Number(r.total), 0);
@@ -224,11 +263,25 @@ function groupCard(g, onPage = false) {
   return `<section class="grp ${mine ? 'in' : ''} ${onPage ? 'page' : ''}">
     <div class="grp-head">
       <span class="grp-ico">${esc(g.icon || '🤝')}</span>
-      <div class="grp-t"><b>${esc(g.title)}</b><small>🎯 ${fmtNum(g.target)} ${esc(g.unit)} · 👥 ${rows.length} ${rows.length === 1 ? 'مشارك' : 'مشاركًا'}${left !== null && !ended ? ` · ⏳ ${left === 0 ? 'آخر يوم' : `باقي ${left} يومًا`}` : ended ? ' · انتهى' : ''}</small></div>
+      <div class="grp-t"><b>${esc(g.title)}</b><small>${ses ? `📅 ${sess.length} ${sess.length > 2 && sess.length < 11 ? 'حصص' : 'حصة'}` : `🎯 ${fmtNum(g.target)} ${esc(g.unit)}`} · 👥 ${rows.length} ${rows.length === 1 ? 'مشارك' : 'مشاركًا'}${left !== null && !ended ? ` · ⏳ ${left === 0 ? 'آخر يوم' : `باقي ${left} يومًا`}` : ended ? ' · انتهى' : ''}</small></div>
       ${mine ? `<div class="grp-ring" style="--p:${pct}"><b>${pct}%</b></div>` : ''}
     </div>
     ${g.description ? `<p class="small muted" style="margin:0">${esc(g.description)}</p>` : ''}
-    ${mine ? `
+    ${g.link ? `<a class="btn ghost small grp-link" href="${esc(g.link)}" target="_blank" rel="noopener">🔗 رابط البرنامج${/t\.me|telegram/i.test(g.link) ? ' (تيليغرام)' : /youtu/i.test(g.link) ? ' (يوتيوب)' : ''}</a>` : ''}
+    ${mine && ses ? `
+      <div class="grp-prog"><div class="xp-bar green"><span style="width:${pct}%"></span></div>
+        <small>حضرت ${fmtNum(total)} من ${sess.length} ${sess.length > 2 && sess.length < 11 ? 'حصص' : 'حصة'}${mine.team ? ` · فريق «${esc(mine.team)}»` : ''}</small></div>
+      <div class="sess-list">${sess.slice().reverse().map((x) => {
+        const a = S.att?.[x.id];
+        const fut = x.day > now;
+        const canUndo = a && a.day >= addDays(now, -1);
+        return `<div class="sess ${a ? 'done' : ''} ${fut ? 'fut' : ''}"><span class="sess-d">${dayName(x.day)}<b>${fmt(x.day)}</b></span>
+          <span class="sess-t"><b>${esc(x.title)}</b>${fut ? '<small>🔒 قريبًا</small>' : ''}</span>
+          ${x.link && !fut ? `<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener" aria-label="افتح الحصة">▶</a>` : ''}
+          ${fut ? '' : a ? `<button type="button" class="pill ok" ${canUndo ? `data-att-x="${a.id}" data-g="${g.id}"` : 'disabled'}>✓ حضرت</button>`
+            : ended ? '<span class="pill">لم أحضر</span>' : `<button type="button" class="btn small yellow" data-att="${x.id}" data-g="${g.id}">حضرت / شاهدت</button>`}</div>`;
+      }).join('') || '<p class="small muted" style="margin:0">ستُضاف الحصص قريبًا.</p>'}</div>`
+    : mine ? `
       <div class="grp-prog"><div class="xp-bar green"><span style="width:${pct}%"></span></div>
         <small>${fmtNum(total)} / ${fmtNum(g.target)} ${esc(g.unit)}${mine.team ? ` · فريق «${esc(mine.team)}»` : ''}</small></div>
       <div class="ms-row">${MILESTONES.map(([p, ic]) => `<span class="${pct >= p ? 'on' : ''}">${ic}<i>${p}%</i></span>`).join('')}</div>
@@ -241,11 +294,12 @@ function groupCard(g, onPage = false) {
     : !ended ? `<div class="grp-join">${teams.length ? `<span class="small muted">اختر فريقك:</span><div class="chips">${teams.map((tm) => `<button type="button" class="pill" data-gr-join="${g.id}" data-team="${esc(tm)}">${esc(tm)}</button>`).join('')}</div>`
       : `<button class="btn big" type="button" data-gr-join="${g.id}">🤝 انضمّ إلى التحدّي</button>`}</div>` : ''}
     ${teams.length && rows.length ? `<div class="teams">${teamRows.map((x, i) => `<div class="team ${mine?.team === x.tm ? 'me' : ''}"><b>${i < 3 ? MEDALS[i] : i + 1}</b><span>${esc(x.tm)}</span><small>👥 ${x.n} · متوسط ${fmtNum(Math.round(x.avg * 10) / 10)}</small></div>`).join('')}</div>` : ''}
-    ${rows.length ? `<div class="grp-board">${rows.slice(0, open ? rows.length : 5).map((r, i) => {
+    ${rows.length ? `<h4 class="gb-title">🏅 ترتيب المشاركين${ses ? ' (عدد الحصص التي حضروها)' : ''}</h4><div class="grp-board">${rows.slice(0, open ? rows.length : 5).map((r, i) => {
       const p = Math.min(100, Math.round((Number(r.total) / Number(g.target)) * 100));
-      return `<div class="gb-r ${r.member_id === S.memberId ? 'me' : ''}"><b class="num">${r.finished_at ? '🏆' : i < 3 && r.total > 0 ? MEDALS[i] : i + 1}</b>${avatar(r.member_id, r.name, r.avatar_url, 'xs')}
+      const pp = ses ? Math.min(100, Math.round((Number(r.total) / Math.max(1, held.length)) * 100)) : p;
+      return `<div class="gb-r ${r.member_id === S.memberId ? 'me' : ''}"><b class="num">${r.finished_at && !ses ? '🏆' : i < 3 && r.total > 0 ? MEDALS[i] : i + 1}</b>${avatar(r.member_id, r.name, r.avatar_url, 'xs')}
         <span class="gb-n">${esc(r.name)}${r.team ? ` <small>· ${esc(r.team)}</small>` : ''}</span>
-        <span class="gb-bar"><i style="width:${p}%"></i></span><small class="num">${fmtNum(r.total)}</small></div>`;
+        <span class="gb-bar"><i style="width:${pp}%"></i></span><small class="num">${ses ? `${fmtNum(r.total)}/${held.length}` : fmtNum(r.total)}</small></div>`;
     }).join('')}</div>${rows.length > 5 ? `<button class="link small" type="button" data-gr-open="${g.id}">${open ? 'إخفاء' : `عرض الكل (${rows.length})`}</button>` : ''}` : ''}
     ${mine && !ended ? `<button class="link small muted" type="button" data-gr-leave="${g.id}">مغادرة التحدّي</button>` : ''}
   </section>`;
@@ -282,14 +336,13 @@ function trackForm(t) {
   return `<form class="card" id="tk-form" style="display:grid;gap:.75rem">
     <div class="form-head" style="--tc:${K.color}"><span class="tt-ico">${K.icon}</span><div><small>${t.id ? 'تعديل' : 'مسار جديد'}</small><h2>${t.kind === 'quran' ? 'مسار القرآن' : 'مسار الصلاة'}</h2></div></div>
     ${t.id ? '' : `<div class="seg two"><button type="button" data-tk-kind="prayer" aria-pressed="${t.kind !== 'quran'}">🛡️ الصلاة</button><button type="button" data-tk-kind="quran" aria-pressed="${t.kind === 'quran'}">📗 القرآن</button></div>`}
-    <div class="grid-icon"><label>الرمز<input id="tk-icon" maxlength="16" value="${esc(t.icon || K.icon)}"></label>
-      <label>اسم المسار<input id="tk-title" maxlength="80" value="${esc(t.title || K.name)}" required></label></div>
+    <p class="trk-name-fixed" style="--tc:${K.color}">${K.icon} <b>${K.name}</b><small>الاسم المشترك لكل المشاركين، ولكل تلميذ خطته الخاصة.</small></p>
     <div class="grid3">
       <label>البداية<input type="date" id="tk-start" value="${esc(t.start_date || today())}"></label>
       <label>المدّة (أسابيع)<input type="number" id="tk-weeks" min="1" max="52" value="${t.weeks || 10}"></label>
-      <label>أيام الهدف للنور<input type="number" id="tk-gdays" min="1" max="7" value="${t.goal_days || 4}"></label>
+      <label>أيام الهدف في الأسبوع (افتراضيًا)<input type="number" id="tk-gdays" min="1" max="7" value="${t.goal_days || 4}"></label>
     </div>
-    <p class="muted small" style="margin:0">${t.kind === 'quran' ? 'التلميذ يُدخل عدد الصفحات كل يوم.' : 'التلميذ يختار كل يوم الصلوات التي صلّاها في وقتها.'} الحدّ الأدنى والأقصى يُحدَّدان لكل تلميذ وحده بعد إدراجه.</p>
+    <p class="muted small" style="margin:0">${t.kind === 'quran' ? 'التلميذ يُدخل عدد الصفحات كل يوم.' : 'التلميذ يختار كل يوم الصلوات التي صلّاها في وقتها.'} الحدّ الأدنى والهدف وأيام الهدف في الأسبوع${t.kind === 'quran' ? '' : ' والنوافل'} تُحدَّد لكل تلميذ وحده بعد إدراجه.</p>
     <label class="checkline"><input type="checkbox" id="tk-active" ${t.active !== false ? 'checked' : ''}> مفعّل</label>
     <div class="row"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" data-tk-cancel>إلغاء</button></div>
   </form>`;
@@ -297,7 +350,8 @@ function trackForm(t) {
 function readTrackForm() {
   const f = S.trackEdit;
   if (!f || !$('#tk-form')) return;
-  Object.assign(f, { icon: $('#tk-icon').value.trim(), title: $('#tk-title').value.trim(), start_date: $('#tk-start').value,
+  const K = TRACK_KINDS[f.kind || 'prayer'];
+  Object.assign(f, { icon: K.icon, title: K.name, start_date: $('#tk-start').value,
     weeks: Number($('#tk-weeks').value) || 10, goal_days: Number($('#tk-gdays').value) || 4, active: $('#tk-active').checked });
 }
 
@@ -314,86 +368,146 @@ async function trackAdminView(t) {
   const enrolled = new Set(rows.map((r) => r.member_id));
   const candidates = (accounts || []).filter((a) => a.status === 'approved' && a.member_id && !enrolled.has(a.member_id));
   const name = Object.fromEntries((accounts || []).map((a) => [a.member_id, a.member_name || a.display_name]));
-  const wkIdx = Math.max(0, Math.min(t.weeks - 1, weekNo(t) - 1));
-  const count = t.mode === 'count';
+  const cur = Math.max(1, Math.min(t.weeks, weekNo(t)));
+  const wk = Math.max(1, Math.min(cur, S.tkWeek || cur));
+  const days = Array.from({ length: 7 }, (_, i) => addDays(t.start_date, (wk - 1) * 7 + i));
+  const cellHtml = (r, c) => {
+    if (!c) return '<td class="tc future"></td>';
+    const C = CELL[c.k] || CELL.none;
+    const can = c.k !== 'future' && c.k !== 'none';
+    const sel = S.tkCell?.m === r.member_id && S.tkCell?.d === c.d;
+    const label = c.v != null && !['excused', 'excused_wait'].includes(c.k) ? fmtNum(c.v) : C.i;
+    return `<td class="tc"><button type="button" class="tcb ${C.c} ${c.d === now ? 'today' : ''} ${sel ? 'sel' : ''}" title="${esc(`${dayName(c.d)} ${fmt(c.d)}: ${C.t}${c.n ? ' — ' + c.n : ''}`)}" ${can ? `data-tk-cell="${r.member_id}" data-d="${c.d}"` : 'disabled'}>${label}${c.x ? '<i>+</i>' : ''}</button></td>`;
+  };
+  const table = rows.length ? `<div class="tk-wrap"><table class="tk-table">
+      <thead><tr><th class="tk-who">التلميذ</th>${days.map((d) => `<th class="${d === now ? 'today' : ''}">${dayName(d)}<small>${Number(d.slice(8))}</small></th>`).join('')}<th title="أيام الهدف / المطلوب">💡</th></tr></thead>
+      <tbody>${rows.map((r) => {
+        const plan = planFor(t.id, r.member_id);
+        const w = r.detail?.weeks?.[wk - 1];
+        const gd = w?.gd || planGD(t, plan);
+        const open = S.planEdit === r.member_id;
+        const lightIc = w ? { lit: '💡', off: '🌑', pending: '⏳', building: '' }[w.light] : '';
+        return `<tr class="${open ? 'open' : ''}"><th class="tk-who" scope="row"><button type="button" class="tk-name" data-pe="${r.member_id}" aria-expanded="${open}"><span><b>${esc(r.name)}</b><small>⭐${r.points} · ${fmtNum(planMin(t, plan))}←${fmtNum(planGoal(t, plan))}${planNafl(plan).length ? ' 🌙' : ''}</small></span></button></th>
+          ${days.map((d) => cellHtml(r, w?.cells?.find((c) => c.d === d))).join('')}
+          <td class="tk-g ${w && w.goal >= gd ? 'ok' : ''}">${w ? `${w.goal}/${gd}` : '–'}${lightIc ? `<small>${lightIc}</small>` : ''}</td>
+</tr>
+`;
+      }).join('')}</tbody></table></div>
+      ${(() => {
+        const r = rows.find((x) => x.member_id === S.tkCell?.m);
+        if (!r || !days.includes(S.tkCell.d)) return '';
+        return `<div class="cell-edit"><b>${esc(r.name)} · ${dayName(S.tkCell.d)} ${fmt(S.tkCell.d)}:</b>
+          ${[['goal', '✓✓ هدف'], ['min', '✓ حد أدنى'], ['below', '✗ تحت'], ['excused', '🤲 معذور']].map(([s, l]) => `<button type="button" class="pill" data-tk-set="${s}">${l}</button>`).join('')}
+          <button type="button" class="pill" data-tk-set="clear">مسح</button><button type="button" class="link small" data-tk-cell-x>إغلاق</button></div>`;
+      })()}
+      ${(() => {
+        const r = rows.find((x) => x.member_id === S.planEdit);
+        return r ? `<div class="tk-detail"><h3>${avatar(r.member_id, r.name, r.avatar_url, 'xs')} خطة ${esc(r.name)}</h3>${memberDetail(t, r, planFor(t.id, r.member_id))}</div>` : '';
+      })()}
+      <p class="legend small">✓ الأرقام = ${t.kind === 'prayer' ? 'عدد الصلوات' : 'عدد الصفحات'} · <span class="lgc goal"></span> هدف <span class="lgc min"></span> حد أدنى <span class="lgc shield"></span> درع <span class="lgc shake"></span> رجّة · <b>+</b> نافلة · اضغط على الاسم للخطة، وعلى اليوم لتصحيحه</p>`
+    : '<p class="muted">لا يوجد مشاركون بعد. أدرج التلاميذ من الأسفل.</p>';
   return `<section class="card" style="display:grid;gap:.7rem">
       <div class="row"><button class="btn ghost small" type="button" data-tk-back>${ICON.right} رجوع</button><span class="small muted">${fmt(t.start_date)} ← ${fmt(trackEnd(t))}</span></div>
-      <div class="form-head" style="--tc:${K.color}"><span class="tt-ico">${esc(t.icon || K.icon)}</span><div><small>الأسبوع ${Math.min(Math.max(weekNo(t), 0), t.weeks)} من ${t.weeks}</small><h2>${esc(t.title)}</h2></div></div>
+      <div class="form-head" style="--tc:${K.color}"><span class="tt-ico">${esc(t.icon || K.icon)}</span><div><small>${t.kind === 'prayer' ? 'مسار الصلاة' : 'مسار القرآن'} · 👥 ${rows.length}</small><h2>${esc(t.title)}</h2></div></div>
       ${confirmBox()}
       ${(excuses || []).length ? `<div class="exc-box"><b>🤲 أعذار بانتظار المصادقة (${excuses.length})</b>${excuses.map((x) => `<div class="exc-r">
         <span><b>${esc(name[x.member_id] || '')}</b> · ${dayName(x.day)} ${fmt(x.day)}<small>${esc(x.note || '')}</small></span>
         <button class="btn small" type="button" data-tk-exc="${x.member_id}" data-d="${x.day}" data-ok="1">✓ قبول</button>
         <button class="btn danger small" type="button" data-tk-exc="${x.member_id}" data-d="${x.day}" data-ok="0">رفض</button></div>`).join('')}</div>` : ''}
-      ${candidates.length ? `<div><b class="small">+ أدرج تلميذًا وحدّد خطته:</b><div class="chips">${candidates.map((a) => `<button type="button" class="pill ${S.enrollFor === a.member_id ? 'on' : ''}" data-tk-enroll="${a.member_id}">${avatar(a.member_id, a.member_name, a.avatar_url, 'xs')} ${esc(a.member_name || a.display_name)}</button>`).join('')}</div></div>
-        ${S.enrollFor && candidates.some((a) => a.member_id === S.enrollFor) ? planFields(t, null, `<button class="btn small" type="button" data-enroll-save>✓ إدراج بهذه الخطة</button><button class="btn ghost small" type="button" data-enroll-x>إلغاء</button>`) : ''}`
-        : '<p class="small muted" style="margin:0">كل التلاميذ المقبولين مُدرَجون.</p>'}
+      <div class="wk-nav"><button type="button" class="icon-btn sm" data-tk-wk="${wk - 1}" ${wk > 1 ? '' : 'disabled'} aria-label="الأسبوع السابق">${ICON.right}</button>
+        <b>الأسبوع ${wk} من ${t.weeks}</b><small>${fmt(days[0])} ← ${fmt(days[6])}</small>
+        <button type="button" class="icon-btn sm" data-tk-wk="${wk + 1}" ${wk < cur ? '' : 'disabled'} aria-label="الأسبوع التالي">${ICON.left}</button></div>
+      ${table}
     </section>
-    ${rows.map((r) => {
-      const plan = planFor(t.id, r.member_id);
-      const st = stageOf(t, r.points);
-      const ln = lightName(r.lit);
-      const w = r.detail?.weeks?.[wkIdx] || r.detail?.weeks?.[r.detail.weeks.length - 1];
-      const editing = S.planEdit === r.member_id;
-      return `<section class="card ta-r">
-        <div class="ta-head">${avatar(r.member_id, r.name, r.avatar_url, 'sm')}<div class="ta-n"><b>${esc(r.name)}</b>
-          <small>المستوى ${plan?.level || 1} · ${st.icon} ${st.name} · ${ln ? `${ln[1]} ${ln[0]}` : 'لا نور بعد'} · تحت الحد ${r.below}</small></div><b class="num big">${r.points}</b></div>
-        <div class="ta-plan"><span>⬇️ الأدنى: ${esc(plan?.min_label || '')}</span><span>🎯 الأقصى: ${esc(plan?.goal_label || '')}</span>${plan?.note ? `<span>📝 ${esc(plan.note)}</span>` : ''}</div>
-        ${w ? `<div class="tw-cells sm">${w.cells.map((c) => {
-          const C = CELL[c.k] || CELL.none;
-          const can = c.k !== 'future' && c.k !== 'none';
-          return `<button type="button" class="tw ${C.c} ${c.d === now ? 'today' : ''}" title="${esc(C.t + (c.n ? ' — ' + c.n : ''))}" ${can ? `data-tk-cell="${r.member_id}" data-d="${c.d}"` : 'disabled'}><small>${dayName(c.d)}</small><span>${C.i}${c.v != null ? `<i>${fmtNum(c.v)}</i>` : ''}</span></button>`;
-        }).join('')}</div><small class="muted">الأسبوع ${w.w}: 🎯 ${w.goal}/${t.goal_days} · ${{ lit: '💡 مضيء', off: '🌑 مطفأ', pending: '⏳ ينتظر', building: '🔨 قيد البناء' }[w.light]} · ${w.total} نقطة</small>` : ''}
-        ${S.tkCell?.m === r.member_id ? `<div class="cell-edit"><b>${dayName(S.tkCell.d)} ${fmt(S.tkCell.d)}:</b>
-          ${[['goal', '✓✓ هدف'], ['min', '✓ حد أدنى'], ['below', '✗ تحت'], ['excused', '🤲 معذور (مصادَق)']].map(([s, l]) => `<button type="button" class="pill" data-tk-set="${s}">${l}</button>`).join('')}
-          <button type="button" class="pill" data-tk-set="clear">مسح</button><button type="button" class="link small" data-tk-cell-x>إغلاق</button></div>` : ''}
-        ${editing ? planFields(t, plan, `<button class="btn small" type="button" data-pe-save="${r.member_id}">حفظ</button>
-            <button class="btn small yellow" type="button" data-pe-up="${r.member_id}">⬆️ رفع إلى المستوى ${(plan?.level || 1) + 1}</button>
-            <button class="btn ghost small" type="button" data-pe-x>إلغاء</button>`)
-          : `<div class="row" style="justify-content:flex-start"><button class="btn ghost small" type="button" data-pe="${r.member_id}">✏️ الخطة والمستوى</button>
-            <button class="btn danger small" type="button" data-tk-unenroll="${r.member_id}" data-n="${esc(r.name)}">إزالة من المسار</button></div>`}
-      </section>`;
-    }).join('') || '<div class="card empty"><p class="muted">لا يوجد مشاركون في هذا المسار بعد.</p></div>'}`;
+    <section class="card" style="display:grid;gap:.6rem">
+      ${candidates.length ? `<b>+ أدرج تلميذًا وحدّد خطته:</b><div class="chips">${candidates.map((a) => `<button type="button" class="pill ${S.enrollFor === a.member_id ? 'on' : ''}" data-tk-enroll="${a.member_id}">${avatar(a.member_id, a.member_name, a.avatar_url, 'xs')} ${esc(a.member_name || a.display_name)}</button>`).join('')}</div>
+        ${S.enrollFor && candidates.some((a) => a.member_id === S.enrollFor) ? planFields(t, null, `<button class="btn small" type="button" data-enroll-save>✓ إدراج بهذه الخطة</button><button class="btn ghost small" type="button" data-enroll-x>إلغاء</button>`) : ''}`
+        : '<p class="small muted" style="margin:0">✓ كل التلاميذ المقبولين مُدرَجون في هذا المسار.</p>'}
+    </section>`;
 }
 
-// خطة تلميذ: الحدّ الأدنى والأقصى (عدد صلوات أو صفحات)
+// تفاصيل تلميذ في الجدول: خطته ومستواه ونقاطه، وتعديلها
+function memberDetail(t, r, plan) {
+  const st = stageOf(t, r.points);
+  const ln = lightName(r.lit);
+  return `<div style="display:grid;gap:.5rem">
+    <div class="ta-plan"><span>المستوى ${plan?.level || 1}</span><span>${st.icon} ${st.name}</span><span>${ln ? `${ln[1]} ${ln[0]}` : '🌑 لا نور بعد'}</span><span>تحت الحد: ${r.below}</span></div>
+    ${planFields(t, plan, `<button class="btn small" type="button" data-pe-save="${r.member_id}">حفظ</button>
+      <button class="btn small yellow" type="button" data-pe-up="${r.member_id}">⬆️ رفع إلى المستوى ${(plan?.level || 1) + 1}</button>
+      <button class="btn danger small" type="button" data-tk-unenroll="${r.member_id}" data-n="${esc(r.name)}">إزالة</button>
+      <button class="btn ghost small" type="button" data-pe-x>إغلاق</button>`)}
+  </div>`;
+}
+
+// خطة تلميذ: الحدّ الأدنى والأقصى، أيام الهدف في الأسبوع، والنوافل
 function planFields(t, plan, buttons) {
   const w = t.kind === 'prayer' ? 'صلوات' : 'صفحات';
+  const nf = Object.fromEntries(planNafl(plan).map((x) => [x.n, x.w]));
   return `<div class="plan-edit" id="pe">
-    <div class="grid2"><label>الحدّ الأدنى (${w} يوميًا)<input type="number" id="pe-minv" min="0" max="${t.kind === 'prayer' ? 5 : 604}" step="1" value="${planMin(t, plan)}"></label>
-      <label>الحدّ الأقصى / الهدف (${w})<input type="number" id="pe-goalv" min="1" max="${t.kind === 'prayer' ? 5 : 604}" step="1" value="${planGoal(t, plan)}"></label></div>
+    <div class="grid3"><label>⬇️ الأدنى يوميًا (${w})<input type="number" id="pe-minv" min="0" max="${t.kind === 'prayer' ? 5 : 604}" step="1" value="${planMin(t, plan)}"></label>
+      <label>🎯 الهدف يوميًا<input type="number" id="pe-goalv" min="1" max="${t.kind === 'prayer' ? 5 : 604}" step="1" value="${planGoal(t, plan)}"></label>
+      <label>💡 أيام الهدف أسبوعيًا<input type="number" id="pe-gd" min="1" max="7" step="1" value="${planGD(t, plan)}"></label></div>
+    ${t.kind === 'prayer' ? `<fieldset class="box"><legend>🌙 نوافل (اختياري): مرات في الأسبوع</legend>
+      <div class="nafl-grid">${NAWAFIL.map((n) => `<label class="nafl-r ${nf[n] ? 'on' : ''}"><input type="checkbox" data-nafl="${esc(n)}" ${nf[n] ? 'checked' : ''}><span>${NAFL_ICON[n]} ${n}</span>
+        <input type="number" min="1" max="7" data-nafl-w="${esc(n)}" value="${nf[n] || 2}" aria-label="مرات في الأسبوع"></label>`).join('')}</div></fieldset>` : ''}
     <label>ملاحظة المرافق (اختياري، يراها التلميذ)<input id="pe-note" maxlength="300" value="${esc(plan?.note || '')}"></label>
     <div class="row">${buttons}</div></div>`;
 }
 function readPlan(t) {
   const min = Math.max(0, Number($('#pe-minv').value) || 0);
   const goal = Math.max(1, Number($('#pe-goalv').value) || 1);
-  if (min > goal) { toast('الحدّ الأدنى أكبر من الأقصى.', true); return null; }
+  if (min > goal) { toast('الحدّ الأدنى أكبر من الهدف.', true); return null; }
+  const gd = Math.max(1, Math.min(7, Number($('#pe-gd').value) || 4));
+  const nawafil = [...document.querySelectorAll('[data-nafl]:checked')].map((x) => ({
+    n: x.dataset.nafl, w: Math.max(1, Math.min(7, Number(document.querySelector(`[data-nafl-w="${x.dataset.nafl}"]`)?.value) || 1)) }));
   const L = planLabels(t.kind, min, goal);
-  return { min_value: min, goal_value: goal, min_label: L.min, goal_label: L.goal, note: $('#pe-note').value.trim() || null };
+  return { min_value: min, goal_value: goal, min_label: L.min, goal_label: L.goal, goal_days: gd, nawafil, note: $('#pe-note').value.trim() || null };
 }
 
 // ---------- الإدارة: التحديات الجماعية ----------
 function adminGroups() {
   if (S.groupEdit) return groupForm(S.groupEdit);
   return `<div class="card" style="display:grid;gap:.6rem">
-    <div class="row"><h2>🤝 التحديات الجماعية</h2><button class="btn small yellow" type="button" data-gr-new>+ تحدٍّ جماعي</button></div>
-    <p class="muted small" style="margin:0">تحدي البقرة، تحدي التفسير… هدف مشترك، ينضمّ من يشاء، بترتيب وأوسمة وفرق اختيارية.</p>
-    ${(S.groups || []).map((g) => `<div class="admin-task"><span class="task-ico">${esc(g.icon || '🤝')}</span>
+    <div class="row"><h2>🤝 البرامج الجماعية</h2><button class="btn small yellow" type="button" data-gr-new>+ برنامج جماعي</button></div>
+    <p class="muted small" style="margin:0">ينضمّ من يشاء، ويرى الجميع ترتيب المشاركين. نوعان: <b>بالحصص</b> (رابط تيليغرام أو يوتيوب، والتلميذ يضغط «حضرت/شاهدت») أو <b>بالكمية</b> (صفحات، آيات…).</p>
+    ${(S.groups || []).map((g) => {
+      const ses = g.mode === 'sessions';
+      return `<div class="admin-task"><span class="task-ico">${esc(g.icon || '🤝')}</span>
       <div style="min-width:0"><b>${esc(g.title)}</b> ${g.active ? '' : '<span class="tag soft">متوقف</span>'}
-        <div class="small muted">🎯 ${fmtNum(g.target)} ${esc(g.unit)} · من ${fmt(g.start_date)}${g.end_date ? ` إلى ${fmt(g.end_date)}` : ''}${g.teams?.length ? ` · فرق: ${g.teams.map(esc).join('، ')}` : ''} · 👥 ${(S.gb?.[g.id] || []).length}</div></div>
-      <div class="row nowrap"><button class="btn ghost small" type="button" data-gr-edit="${g.id}">تعديل</button><button class="btn danger small" type="button" data-gr-del="${g.id}">حذف</button></div></div>`).join('') || '<p class="muted">لا توجد تحديات جماعية بعد.</p>'}
-    <div class="chips"><span class="small muted">أمثلة سريعة:</span>${[['تحدي البقرة', '📗', 48, 'صفحة'], ['تحدي التفسير', '📚', 20, 'درس'], ['تحدي الحفظ', '🧠', 100, 'آية'], ['تحدي الأذكار', '📿', 1000, 'ذكر']]
-      .map(([n, ic, tg, u]) => `<button type="button" class="pill" data-gr-tpl="${esc(JSON.stringify([n, ic, tg, u]))}">${ic} ${n}</button>`).join('')}</div>
+        <div class="small muted">${ses ? `📅 ${sessionsOf(g).length} حصص` : `🎯 ${fmtNum(g.target)} ${esc(g.unit)}`} · من ${fmt(g.start_date)}${g.end_date ? ` إلى ${fmt(g.end_date)}` : ''}${g.teams?.length ? ` · فرق: ${g.teams.map(esc).join('، ')}` : ''} · 👥 ${(S.gb?.[g.id] || []).length}${g.link ? ' · 🔗' : ''}</div></div>
+      <div class="row nowrap">${ses ? `<button class="btn small" type="button" data-gr-sess="${g.id}" aria-pressed="${S.grSess === g.id}">📅 الحصص</button>` : ''}
+        <button class="btn ghost small" type="button" data-gr-edit="${g.id}">تعديل</button><button class="btn danger small" type="button" data-gr-del="${g.id}">حذف</button></div></div>
+      ${S.grSess === g.id ? sessionsAdmin(g) : ''}`;
+    }).join('') || '<p class="muted">لا توجد برامج جماعية بعد.</p>'}
   </div>`;
 }
+
+// حصص برنامج جماعي: عنوان، تاريخ، رابط (تيليغرام، يوتيوب…)
+function sessionsAdmin(g) {
+  const list = sessionsOf(g);
+  return `<div class="sess-admin">
+    ${list.map((x) => `<div class="sess-r"><span class="sess-d">${dayName(x.day)}<b>${fmt(x.day)}</b></span>
+      <span class="sess-t"><b>${esc(x.title)}</b>${x.link ? `<small dir="ltr">${esc(x.link)}</small>` : ''}</span>
+      <button class="btn danger small" type="button" data-sess-del="${x.id}" data-g="${g.id}">حذف</button></div>`).join('') || '<p class="small muted" style="margin:0">لا توجد حصص بعد.</p>'}
+    <form class="sess-form" id="sess-form" data-g="${g.id}">
+      <input id="ss-title" maxlength="120" placeholder="عنوان الحصة: تفسير سورة الفاتحة" required>
+      <div class="grid2"><input type="date" id="ss-day" value="${today()}" aria-label="التاريخ"><input id="ss-link" maxlength="500" dir="ltr" placeholder="https://t.me/… أو يوتيوب" aria-label="الرابط"></div>
+      <button class="btn small" type="submit">+ أضف الحصة</button>
+    </form></div>`;
+}
+
 function groupForm(g) {
+  const ses = (g.mode || 'sessions') === 'sessions';
   return `<form class="card" id="gr-form" style="display:grid;gap:.75rem">
-    <div class="form-head" style="--tc:#0b7fa6"><span class="tt-ico">🤝</span><div><small>${g.id ? 'تعديل' : 'جديد'}</small><h2>تحدٍّ جماعي</h2></div></div>
-    <div class="grid-icon"><label>الرمز<input id="gr-icon" maxlength="16" value="${esc(g.icon || '📗')}"></label>
-      <label>العنوان<input id="gr-title" maxlength="80" value="${esc(g.title || '')}" placeholder="تحدي البقرة" required></label></div>
-    <label>الوصف<input id="gr-desc" maxlength="500" value="${esc(g.description || '')}" placeholder="نقرأ سورة البقرة كاملة خلال شهر"></label>
-    <div class="grid2"><label>الهدف (للمشارك)<input type="number" id="gr-target" min="1" step="0.5" value="${g.target || 48}"></label>
-      <label>الوحدة<input id="gr-unit" maxlength="20" value="${esc(g.unit || 'صفحة')}"></label></div>
+    <div class="form-head" style="--tc:#0b7fa6"><span class="tt-ico">🤝</span><div><small>${g.id ? 'تعديل' : 'جديد'}</small><h2>برنامج جماعي</h2></div></div>
+    <div class="seg two"><button type="button" data-gr-mode="sessions" aria-pressed="${ses}">📅 بالحصص</button><button type="button" data-gr-mode="amount" aria-pressed="${!ses}">🔢 بالكمية</button></div>
+    <div class="grid-icon"><label>الرمز<input id="gr-icon" maxlength="16" value="${esc(g.icon || (ses ? '📚' : '📗'))}"></label>
+      <label>العنوان<input id="gr-title" maxlength="80" value="${esc(g.title || '')}" placeholder="${ses ? 'مجلس التفسير' : 'تحدي البقرة'}" required></label></div>
+    <label>الوصف<input id="gr-desc" maxlength="500" value="${esc(g.description || '')}" placeholder="${ses ? 'مجلس كل سبت على تيليغرام' : 'نقرأ سورة البقرة كاملة خلال شهر'}"></label>
+    <label>🔗 رابط البرنامج (اختياري: قناة تيليغرام، قائمة يوتيوب…)<input id="gr-link" maxlength="500" dir="ltr" value="${esc(g.link || '')}" placeholder="https://t.me/…"></label>
+    ${ses ? '<p class="small muted" style="margin:0">بعد الحفظ أضف الحصص من زر «📅 الحصص»: لكل حصة عنوان وتاريخ ورابط، والتلميذ يضغط «حضرت/شاهدت».</p>'
+      : `<div class="grid2"><label>الهدف (للمشارك)<input type="number" id="gr-target" min="1" step="0.5" value="${g.target || 48}"></label>
+      <label>الوحدة<input id="gr-unit" maxlength="20" value="${esc(g.unit || 'صفحة')}"></label></div>`}
     <div class="grid2"><label>البداية<input type="date" id="gr-start" value="${esc(g.start_date || today())}"></label>
       <label>النهاية (اختياري)<input type="date" id="gr-end" value="${esc(g.end_date || '')}"></label></div>
     <label>الفرق (اختياري، بينها فاصلة)<input id="gr-teams" maxlength="300" value="${esc((g.teams || []).join('، '))}" placeholder="فريق النور، فريق الفجر"></label>
@@ -442,6 +556,23 @@ function bindTracks(v) {
       const need = (Number(g.target) * p) / 100;
       if (before < need && after >= need) celebrate({ icon: ic, title: p === 100 ? `أتممت «${g.title}»!` : `${p}% من «${g.title}»`, text: p === 100 ? 'ما شاء الله، تبارك الرحمن! أتممت التحدّي.' : 'واصل، فالفريق ينتظرك!' });
     }
+    render();
+  }));
+  v.querySelectorAll('[data-att]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const gid = Number(b.dataset.g);
+    const { error } = await sb.from('group_logs').insert({ challenge_id: gid, member_id: S.memberId, amount: 1, session_id: Number(b.dataset.att), day: today() });
+    if (error && error.code !== '23505') { toast('تعذّر التسجيل.', true); return render(); }
+    FX.float(b, '✓');
+    FX.chime();
+    await Promise.all([loadSessions(), reloadGroup(gid)]);
+    render();
+  }));
+  v.querySelectorAll('[data-att-x]').forEach((b) => b.addEventListener('click', async () => {
+    const gid = Number(b.dataset.g);
+    const { error } = await sb.from('group_logs').delete().eq('id', Number(b.dataset.attX));
+    if (error) return toast('تعذّر الإلغاء.', true);
+    await Promise.all([loadSessions(), reloadGroup(gid)]);
     render();
   }));
   v.querySelectorAll('[data-gr-open]').forEach((b) => b.addEventListener('click', () => { S.grOpen = S.grOpen === Number(b.dataset.grOpen) ? null : Number(b.dataset.grOpen); render(); }));
@@ -493,7 +624,7 @@ function bindTracks(v) {
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }));
-  v.querySelectorAll('[data-tk-admin]').forEach((b) => b.addEventListener('click', () => { S.trackAdmin = Number(b.dataset.tkAdmin); S.planEdit = null; S.tkCell = null; render(); window.scrollTo({ top: 0 }); }));
+  v.querySelectorAll('[data-tk-admin]').forEach((b) => b.addEventListener('click', () => { S.trackAdmin = Number(b.dataset.tkAdmin); S.tkWeek = null; S.planEdit = null; S.tkCell = null; render(); window.scrollTo({ top: 0 }); }));
   v.querySelectorAll('[data-tk-back]').forEach((b) => b.addEventListener('click', () => { S.trackAdmin = null; S.planEdit = null; S.tkCell = null; render(); }));
   const t = S.tracks.find((x) => x.id === S.trackAdmin);
   v.querySelectorAll('[data-tk-enroll]').forEach((b) => b.addEventListener('click', () => { S.enrollFor = S.enrollFor === Number(b.dataset.tkEnroll) ? null : Number(b.dataset.tkEnroll); render(); }));
@@ -524,7 +655,11 @@ function bindTracks(v) {
     toast(b.dataset.ok === '1' ? 'قُبل العذر' : 'رُفض العذر');
     render();
   }));
-  v.querySelectorAll('[data-tk-cell]').forEach((b) => b.addEventListener('click', () => { S.tkCell = { m: Number(b.dataset.tkCell), d: b.dataset.d }; render(); }));
+  v.querySelectorAll('[data-tk-cell]').forEach((b) => b.addEventListener('click', () => {
+    const m = Number(b.dataset.tkCell);
+    S.tkCell = S.tkCell?.m === m && S.tkCell?.d === b.dataset.d ? null : { m, d: b.dataset.d };
+    render();
+  }));
   $('[data-tk-cell-x]')?.addEventListener('click', () => { S.tkCell = null; render(); });
   v.querySelectorAll('[data-tk-set]').forEach((b) => b.addEventListener('click', async () => {
     const { m, d } = S.tkCell;
@@ -536,7 +671,8 @@ function bindTracks(v) {
     S.tkCell = null;
     render();
   }));
-  v.querySelectorAll('[data-pe]').forEach((b) => b.addEventListener('click', () => { S.planEdit = Number(b.dataset.pe); render(); }));
+  v.querySelectorAll('[data-pe]').forEach((b) => b.addEventListener('click', () => { S.planEdit = S.planEdit === Number(b.dataset.pe) ? null : Number(b.dataset.pe); S.tkCell = null; render(); }));
+  v.querySelectorAll('[data-tk-wk]').forEach((b) => b.addEventListener('click', () => { S.tkWeek = Number(b.dataset.tkWk); S.tkCell = null; render(); }));
   $('[data-pe-x]')?.addEventListener('click', () => { S.planEdit = null; render(); });
   const planRow = () => readPlan(t);
   $('[data-pe-save]')?.addEventListener('click', async (e) => {
@@ -569,13 +705,7 @@ function bindTracks(v) {
   });
 
   // إدارة التحديات الجماعية
-  v.querySelectorAll('[data-gr-new]').forEach((b) => b.addEventListener('click', () => { S.groupEdit = { start_date: today(), active: true, unit: 'صفحة', target: 48 }; render(); window.scrollTo({ top: 0 }); }));
-  v.querySelectorAll('[data-gr-tpl]').forEach((b) => b.addEventListener('click', () => {
-    const [title, icon, target, unit] = JSON.parse(b.dataset.grTpl);
-    S.groupEdit = { title, icon, target, unit, start_date: today(), active: true };
-    render();
-    window.scrollTo({ top: 0 });
-  }));
+  v.querySelectorAll('[data-gr-new]').forEach((b) => b.addEventListener('click', () => { S.groupEdit = { start_date: today(), active: true, unit: 'صفحة', target: 48, mode: 'sessions' }; render(); window.scrollTo({ top: 0 }); }));
   v.querySelectorAll('[data-gr-edit]').forEach((b) => b.addEventListener('click', () => { S.groupEdit = { ...S.groups.find((g) => g.id === Number(b.dataset.grEdit)) }; render(); window.scrollTo({ top: 0 }); }));
   v.querySelectorAll('[data-gr-cancel]').forEach((b) => b.addEventListener('click', () => { S.groupEdit = null; render(); }));
   v.querySelectorAll('[data-gr-del]').forEach((b) => b.addEventListener('click', () => {
@@ -587,15 +717,49 @@ function bindTracks(v) {
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }));
+  const readGroup = () => {
+    const val = (id) => $(id)?.value.trim() ?? '';
+    const teams = val('#gr-teams').split(/[,،]/).map((x) => x.trim()).filter(Boolean).slice(0, 12);
+    const ses = (S.groupEdit.mode || 'sessions') === 'sessions';
+    return {
+      title: val('#gr-title'), icon: firstIcon(val('#gr-icon')), description: val('#gr-desc') || null, link: val('#gr-link') || null, mode: ses ? 'sessions' : 'amount',
+      target: ses ? Math.max(1, sessionsOf(S.groupEdit).length) : Number($('#gr-target').value), unit: ses ? 'حصة' : val('#gr-unit') || 'صفحة',
+      start_date: $('#gr-start').value || today(), end_date: $('#gr-end').value || null, teams: teams.length ? teams : null, active: $('#gr-active').checked,
+    };
+  };
+  v.querySelectorAll('[data-gr-mode]').forEach((b) => b.addEventListener('click', () => {
+    const cur = readGroup();
+    S.groupEdit = { ...S.groupEdit, ...cur, mode: b.dataset.grMode, target: S.groupEdit.target, unit: S.groupEdit.unit, icon: S.groupEdit.icon || cur.icon };
+    render();
+  }));
+  v.querySelectorAll('[data-gr-sess]').forEach((b) => b.addEventListener('click', () => { S.grSess = S.grSess === Number(b.dataset.grSess) ? null : Number(b.dataset.grSess); render(); }));
+  const syncTarget = async (gid) => {
+    await loadSessions();
+    const n = (S.gsess || []).filter((x) => x.challenge_id === gid).length;
+    await sb.from('group_challenges').update({ target: Math.max(1, n) }).eq('id', gid);
+    await loadTracks();
+  };
+  $('#sess-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const gid = Number(e.currentTarget.dataset.g);
+    const row = { challenge_id: gid, title: $('#ss-title').value.trim(), day: $('#ss-day').value || today(), link: $('#ss-link').value.trim() || null };
+    if (!row.title) return toast('عنوان الحصة إجباري.', true);
+    const { error } = await sb.from('group_sessions').insert(row);
+    if (error) return toast(error.message, true);
+    toast('أُضيفت الحصة');
+    await syncTarget(gid);
+    render();
+  });
+  v.querySelectorAll('[data-sess-del]').forEach((b) => b.addEventListener('click', () => {
+    S.pending = { label: 'حذف هذه الحصة وحضور المشاركين فيها؟', run: async () => {
+      await sb.from('group_sessions').delete().eq('id', Number(b.dataset.sessDel));
+      await syncTarget(Number(b.dataset.g));
+    } };
+    render();
+  }));
   $('#gr-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const val = (id) => $(id).value.trim();
-    const teams = val('#gr-teams').split(/[,،]/).map((x) => x.trim()).filter(Boolean).slice(0, 12);
-    const row = {
-      title: val('#gr-title'), icon: firstIcon(val('#gr-icon')), description: val('#gr-desc') || null, target: Number($('#gr-target').value),
-      unit: val('#gr-unit') || 'صفحة', start_date: $('#gr-start').value || today(), end_date: $('#gr-end').value || null,
-      teams: teams.length ? teams : null, active: $('#gr-active').checked,
-    };
+    const row = readGroup();
     if (!row.title) return toast('العنوان إجباري.', true);
     if (!(row.target > 0)) return toast('الهدف يجب أن يكون أكبر من 0.', true);
     if (row.end_date && row.end_date < row.start_date) return toast('النهاية قبل البداية.', true);

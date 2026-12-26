@@ -43,7 +43,11 @@ function homeTrackCard(t) {
   if (now > trackEnd(t) || !w) return `<section class="task hcard" style="--tc:${K.color}">${head}<p class="hc-msg">🏁 انتهى الموسم. بارك الله فيك!</p></section>`;
   return `<section class="task hcard" style="--tc:${K.color}">${head}
     <div class="week-row">${w.cells.map((c) => trackDayCircle(t, c, plan)).join('')}</div>
-    <p class="hc-hint">${t.kind === 'prayer' ? 'اضغط على اليوم لتسجيل صلواتك' : 'اضغط على اليوم لتسجيل صفحاتك'}</p>
+    <div class="wk-goals">
+      <span class="wg ${w.goal >= (w.gd || planGD(t, plan)) ? 'ok' : ''}">💡 هدف الأسبوع: <b>${w.goal}/${w.gd || planGD(t, plan)}</b> ${(w.gd || planGD(t, plan)) <= 2 ? 'يوم' : 'أيام'}</span>
+      ${(w.nawafil || planNafl(plan).map((x) => ({ ...x, c: 0 }))).map((x) => `<span class="wg ${x.c >= x.w ? 'ok' : ''}">${NAFL_ICON[x.n] || '🌙'} ${esc(x.n)}: <b>${x.c}/${x.w}</b></span>`).join('')}
+    </div>
+    <p class="hc-hint">${t.kind === 'prayer' ? 'اضغط على اليوم لتسجيل صلواتك' : 'اضغط على اليوم لتسجيل صفحاتك'} · <button type="button" class="link" data-goto="track">تحدّيي بالتفصيل</button></p>
   </section>`;
 }
 
@@ -92,6 +96,10 @@ function trackPopHtml(t, d) {
       <div class="pop-items">${PRAYERS.map((name, i) => `<button type="button" class="pi ${set.has(i) ? 'on' : ''}" data-tp-p="${i}" aria-pressed="${set.has(i)}">
         <span class="pi-ico">${ITEM_ICONS[name] || '🕌'}</span><span>${name}</span><i>${set.has(i) ? '✓' : ''}</i></button>`).join('')}</div>
       ${set.size < 5 ? '<button type="button" class="btn small pop-all" data-tp-all>✓ صلّيت الخمس</button>' : ''}
+      ${planNafl(plan).length ? `<div class="pop-nafl"><small>🌙 النوافل</small><div class="chips">${planNafl(plan).map((x) => {
+        const on = (row?.extras || []).includes(x.n);
+        return `<button type="button" class="pill ${on ? 'on' : ''}" data-tp-n="${esc(x.n)}" aria-pressed="${on}">${NAFL_ICON[x.n] || '🌙'} ${esc(x.n)}${on ? ' ✓' : ''}</button>`;
+      }).join('')}</div></div>` : ''}
       ${excBtn}`;
   }
   const v = S.tpop?.v ?? (exc ? 0 : Number(row?.value || 0));
@@ -137,6 +145,12 @@ function showTPop() {
     set.has(i) ? set.delete(i) : set.add(i);
     saveTrackDay(t, d, { items: [...set].sort() }, b);
   }));
+  pop.querySelectorAll('[data-tp-n]').forEach((b) => b.addEventListener('click', () => {
+    const ex = new Set(row?.extras || []);
+    ex.has(b.dataset.tpN) ? ex.delete(b.dataset.tpN) : ex.add(b.dataset.tpN);
+    if (row?.status === 'excused') saveTrackDay(t, d, { excuse: row.note || 'عذر', extras: [...ex], keep: true }, b);
+    else saveTrackDay(t, d, { items: row?.items || [], extras: [...ex] }, b);
+  }));
   pop.querySelector('[data-tp-all]')?.addEventListener('click', (e) => saveTrackDay(t, d, { items: [0, 1, 2, 3, 4] }, e.currentTarget));
   const setV = (v) => { S.tpop.v = Math.max(0, Math.min(200, v)); showTPop(); };
   pop.querySelectorAll('[data-tp-st]').forEach((b) => b.addEventListener('click', () => setV((S.tpop.v ?? Number(row?.value || 0)) + Number(b.dataset.tpSt))));
@@ -157,22 +171,24 @@ document.addEventListener('click', (e) => {
 addEventListener('resize', () => S.tpop && showTPop());
 
 // حفظ اليوم: الحالة تُحسب من العدد وخطة التلميذ؛ 0 = مسح اليوم
-async function saveTrackDay(t, d, { items, value, excuse }, el) {
+async function saveTrackDay(t, d, { items, value, excuse, extras, keep }, el) {
   const plan = planFor(t.id, S.memberId, d);
   const before = myDay(t, d);
   const n = excuse ? 0 : items ? items.length : Number(value || 0);
+  const ex = extras ?? before?.extras ?? [];
   let error;
-  if (!excuse && n === 0) {
+  if (!excuse && n === 0 && !ex.length) {
     ({ error } = before ? await sb.from('track_days').delete().match({ track_id: t.id, member_id: S.memberId, day: d }) : { error: null });
   } else {
     const row = excuse
-      ? { track_id: t.id, member_id: S.memberId, day: d, status: 'excused', note: excuse, value: null, items: null }
-      : { track_id: t.id, member_id: S.memberId, day: d, status: statusFor(t, plan, n), value: n, items: items || null, note: null };
+      ? { track_id: t.id, member_id: S.memberId, day: d, status: 'excused', note: excuse, value: null, items: null, extras: ex.length ? ex : null }
+      : { track_id: t.id, member_id: S.memberId, day: d, status: statusFor(t, plan, n), value: n, items: items || null, note: null, extras: ex.length ? ex : null };
     ({ error } = await sb.from('track_days').upsert(row, { onConflict: 'track_id,member_id,day' }));
   }
   if (error) { toast(error.message?.length < 80 ? error.message : 'تعذّر الحفظ.', true); return; }
   const was = before && before.status !== 'excused' ? (t.kind === 'prayer' ? (before.items || []).length : Number(before.value || 0)) : 0;
-  if (excuse) toast('أُرسل العذر للمرافق 🤲');
+  if (excuse && !keep) toast('أُرسل العذر للمرافق 🤲');
+  else if (extras && extras.length > (before?.extras || []).length) { FX.chime(); FX.float(el, '+2'); }
   else if (n > was) {
     FX.chime(n >= planGoal(t, plan));
     FX.buzz();
@@ -183,7 +199,7 @@ async function saveTrackDay(t, d, { items, value, excuse }, el) {
     }
   }
   // الصفحات والعذر: إدخال واحد فتُغلق النافذة؛ الصلوات تبقى مفتوحة لاختيار غيرها
-  if (excuse || t.kind !== 'prayer') S.tpop = null;
+  if ((excuse && !keep) || t.kind !== 'prayer') S.tpop = null;
   else if (S.tpop) S.tpop.v = null;
   await reloadTrack(t.id);
   render();
@@ -193,7 +209,7 @@ async function saveTrackDay(t, d, { items, value, excuse }, el) {
 function myExtraTasks() {
   const now = today();
   return (S.challenges || []).filter((c) => c.active && c.start_date <= now && (!c.end_date || c.end_date >= now || onceDone(c))
-    && (c.member_id === S.memberId || (c.member_id == null && c.kind === 'once' && S.showQuests)));
+    && (c.member_ids ? c.member_ids.includes(S.memberId) : c.kind === 'once'));
 }
 
 function renderHome() {
@@ -208,11 +224,14 @@ function renderHome() {
     const rows = S.gb?.[g.id] || [];
     const meRow = rows.find((r) => r.member_id === S.memberId);
     const pct = Math.min(100, Math.round((Number(meRow?.total || 0) / Number(g.target)) * 100));
-    return chCard({ icon: esc(g.icon || '🤝'), color: '#0b7fa6', title: esc(g.title), sub: `${fmtNum(meRow?.total || 0)} / ${fmtNum(g.target)} ${esc(g.unit)}`,
+    const ses = g.mode === 'sessions';
+    const next = ses ? sessionsOf(g).find((x) => x.day >= now && !S.att?.[x.id]) : null;
+    return chCard({ icon: esc(g.icon || '🤝'), color: '#0b7fa6', title: esc(g.title),
+      sub: ses ? `حضرت ${fmtNum(meRow?.total || 0)} من ${sessionsOf(g).length}${next ? ` · التالية: ${next.day === now ? 'اليوم' : fmt(next.day)}` : ''}` : `${fmtNum(meRow?.total || 0)} / ${fmtNum(g.target)} ${esc(g.unit)}`,
       side: miniRing(pct, pct >= 100 ? 'var(--good)' : '#0b7fa6', pct >= 100 ? '🏆' : null), attrs: `data-gr-page="${g.id}"` });
   });
   const openCards = openG.map((g) => chCard({ icon: esc(g.icon || '🤝'), color: '#0b7fa6', title: esc(g.title), tone: 'soft',
-    sub: `🎯 ${fmtNum(g.target)} ${esc(g.unit)}${g.end_date ? ` · حتى ${fmt(g.end_date)}` : ''}`, side: pill('انضمّ', 'cta'), attrs: `data-gr-page="${g.id}"` }));
+    sub: `${g.mode === 'sessions' ? `📅 ${sessionsOf(g).length} حصص` : `🎯 ${fmtNum(g.target)} ${esc(g.unit)}`}${g.end_date ? ` · حتى ${fmt(g.end_date)}` : ''}`, side: pill('انضمّ', 'cta'), attrs: `data-gr-page="${g.id}"` }));
   // المهام الإضافية من المرافق
   const tasks = myExtraTasks().map((c) => {
     const t = TYPES[c.type] || TYPES.custom;

@@ -83,7 +83,11 @@ const TYPES = {
   custom: { icon: '⭐', name: 'عادة أخرى', desc: 'رياضة، صدقة، برّ الوالدين…', kind: 'daily', color: '#8a5cf6', title: '', hint: 'متى تُعتبر المهمة منجزة؟' },
   quiz: { icon: '🧩', name: 'أسئلة تفاعلية', desc: 'اربط، رتّب، اسحب الكلمات، اختيار من متعدد…', kind: 'once', color: '#20149a', title: '', hint: 'مثال: بعد درس الطهارة' },
   submit: { icon: '📤', name: 'إرسال إنجاز', desc: 'ملف أو صورة أو رسالة صوتية يراجعها المشرف', kind: 'once', color: '#0f766e', title: '', hint: 'مثال: سجّل تلاوتك لسورة الملك' },
+  link: { icon: '🔗', name: 'مقال أو رابط', desc: 'مقال، درس، صفحة… يفتحه ثم يؤكّد', kind: 'once', color: '#2563eb', title: '', hint: 'مثال: اقرأ المقال ثم لخّصه لمرافقك' },
+  fast: { icon: '🌙', name: 'صيام', desc: 'صيام نافلة: الاثنين، الخميس، الأيام البيض…', kind: 'once', color: '#7c3aed', title: 'صيام يوم الخميس', hint: 'مثال: صيام الأيام البيض' },
 };
+// الأنواع المعروضة عند إنشاء مهمة (الصلاة والقرآن صارا في المسارين الفرديين)
+const NEW_TYPES = ['video', 'link', 'book', 'quiz', 'submit', 'fast', 'custom'];
 const PRAYERS = ['الصبح', 'الظهر', 'العصر', 'المغرب', 'العشاء'];
 const SUNAN = ['سنّة الفجر', 'الضحى', 'الرواتب', 'الشفع والوتر', 'قيام الليل'];
 const ADHKAR = ['أذكار الصباح', 'أذكار المساء', 'أذكار النوم', 'أذكار بعد الصلاة'];
@@ -943,10 +947,11 @@ function questState(c) {
   const watched = Number(sessionStorage.getItem(`w:${S.memberId}:${c.id}`) || 0);
   const opened = sessionStorage.getItem(`o:${S.memberId}:${c.id}`) === '1';
   const needVideo = !!vid && watched < 1;
-  const needPdf = !!c.pdf_url && !opened;
+  const doc = c.pdf_url || (c.type === 'link' ? c.meta?.url : null);
+  const needPdf = !!doc && !opened;
   const quiz = c.quiz?.q && Array.isArray(c.quiz.choices) && c.quiz.choices.length > 1 ? c.quiz : null;
   const quizOk = !quiz || S.quiz[c.id] === 'ok';
-  return { vid, watched, opened, needVideo, needPdf, quiz, quizOk, ready: !needVideo && !needPdf && quizOk };
+  return { vid, watched, opened, needVideo, needPdf, doc, quiz, quizOk, ready: !needVideo && !needPdf && quizOk };
 }
 
 function renderQuests(only = null) {
@@ -979,8 +984,8 @@ function renderQuests(only = null) {
         ${st.vid ? `<div class="qstep ${st.needVideo ? '' : 'ok'}"><b>${st.needVideo ? '1' : '✓'}</b> شاهد الفيديو حتى آخره</div>
           <div class="video"><div id="yt-${c.id}" data-yt="${st.vid}" data-cid="${c.id}"></div></div>
           <div class="watch"><div class="xp-bar"><span id="wp-${c.id}" style="width:${Math.round(st.watched * 100)}%"></span></div><small id="wt-${c.id}">${Math.round(st.watched * 100)}% مشاهَد</small></div>` : ''}
-        ${c.pdf_url ? `<div class="qstep ${st.needPdf ? '' : 'ok'}"><b>${st.needPdf ? (st.vid ? '2' : '1') : '✓'}</b> اقرأ الملف</div>
-          <a class="btn ghost" href="${esc(c.pdf_url)}" target="_blank" rel="noopener" data-pdf="${c.id}">📄 افتح الملف للقراءة</a>` : ''}
+        ${st.doc ? `<div class="qstep ${st.needPdf ? '' : 'ok'}"><b>${st.needPdf ? (st.vid ? '2' : '1') : '✓'}</b> ${c.pdf_url ? 'اقرأ الملف' : 'افتح الرابط واقرأ'}</div>
+          <a class="btn ghost" href="${esc(st.doc)}" target="_blank" rel="noopener" data-pdf="${c.id}">${c.pdf_url ? '📄 افتح الملف للقراءة' : '🔗 افتح الرابط'}</a>` : ''}
         ${st.quiz ? `<div class="qstep ${st.quizOk ? 'ok' : ''}"><b>${st.quizOk ? '✓' : '؟'}</b> ${esc(st.quiz.q)}</div>
           <div class="choices">${st.quiz.choices
             .map((t, i) => `<button class="choice ${S.quiz[c.id] === 'ok' && i === Number(st.quiz.answer) ? 'right' : S.quiz[c.id] === 'no' + i ? 'wrong' : ''}" type="button"
@@ -1413,7 +1418,7 @@ function challengeForm(c) {
   if (!c.type) {
     return `<section class="card" style="display:grid;gap:.8rem">
       <div class="row"><h2>مهمة جديدة: اختر النوع</h2><button class="btn ghost small" type="button" id="f-cancel">إلغاء</button></div>
-      <div class="type-grid">${Object.entries(TYPES)
+      <div class="type-grid">${NEW_TYPES.map((k) => [k, TYPES[k]])
         .map(([k, t]) => `<button type="button" class="type-tile" data-type="${k}" style="--tc:${t.color}">
           <span class="tt-ico">${t.icon}</span><b>${t.name}</b><small>${t.desc}</small><span class="tt-kind">${t.kind === 'once' ? 'مرة واحدة' : 'كل يوم'}</span></button>`)
         .join('')}</div>
@@ -1473,6 +1478,13 @@ function challengeForm(c) {
         <label>أو ضع رابطه<input id="f-pdf" maxlength="500" dir="ltr" value="${esc(c.pdf_url || '')}" placeholder="https://…pdf"></label>
         ${c.pdf_url ? `<a class="small" href="${esc(c.pdf_url)}" target="_blank" rel="noopener">📄 الملف الحالي</a>` : ''}
       </fieldset>`;
+  } else if (c.type === 'link') {
+    specific = `<fieldset class="box"><legend>🔗 الرابط</legend>
+        <label>رابط المقال أو الدرس<input id="f-url" maxlength="500" dir="ltr" value="${esc(m.url || '')}" placeholder="https://…" required></label>
+        <small class="muted">يفتح التلميذ الرابط أولًا، ثم يضغط «أنجزت». يمكنك إضافة سؤال للتأكّد في الأسفل.</small>
+      </fieldset>`;
+  } else if (c.type === 'fast') {
+    specific = '<p class="small muted" style="margin:0">🌙 يضغط التلميذ «أنجزت» يوم صيامه. حدّد اليوم في «البداية» و«آخر أجل».</p>';
   } else if (c.type === 'video') {
     const vid = youtubeId(c.video_url);
     specific = `<fieldset class="box"><legend>🎬 الفيديو</legend>
@@ -1488,8 +1500,10 @@ function challengeForm(c) {
   return `<form class="card" id="ch-form" style="display:grid;gap:.8rem">
     <div class="form-head" style="--tc:${t.color}"><span class="tt-ico">${t.icon}</span><div><small>${c.id ? 'تعديل' : 'مهمة جديدة'}</small><h2>${t.name}</h2></div>
       ${c.id ? '' : '<button class="link small" type="button" id="f-retype">تغيير النوع</button>'}</div>
-    <label>لمن هذه المهمة؟<select id="f-member"><option value="">كل التلاميذ</option>${(S.accounts || []).filter((a) => a.status === 'approved' && a.member_id)
-      .map((a) => `<option value="${a.member_id}" ${Number(c.member_id) === a.member_id ? 'selected' : ''}>👤 ${esc(a.member_name || a.display_name)}</option>`).join('')}</select></label>
+    <fieldset class="box"><legend>👥 لمن هذه المهمة؟</legend>
+      <div class="pick"><label class="pick-chip all"><input type="checkbox" id="f-all" ${c.member_ids?.length ? '' : 'checked'}><span>👥 كل التلاميذ</span></label>
+      ${(S.accounts || []).filter((a) => a.status === 'approved' && a.member_id).map((a) => `<label class="pick-chip"><input type="checkbox" data-mem value="${a.member_id}" ${(c.member_ids || []).includes(a.member_id) ? 'checked' : ''}><span>${esc(a.member_name || a.display_name)}</span></label>`).join('')}</div>
+      <small class="muted">اختر «كل التلاميذ»، أو تلميذًا أو أكثر.</small></fieldset>
     ${c.type === 'custom' || c.type === 'video' ? `<div class="seg two" role="radiogroup" aria-label="التكرار">
       <button type="button" data-kind="daily" aria-pressed="${kind === 'daily'}">🔁 كل يوم</button>
       <button type="button" data-kind="once" aria-pressed="${kind === 'once'}">🎯 مرة واحدة</button></div>` : ''}
@@ -1527,7 +1541,8 @@ function readForm() {
   f.start_date = $('#f-start').value;
   f.end_date = $('#f-end').value;
   f.active = $('#f-active').checked;
-  f.member_id = $('#f-member')?.value ? Number($('#f-member').value) : null;
+  const mem = [...document.querySelectorAll('[data-mem]:checked')].map((x) => Number(x.value));
+  f.member_ids = $('#f-all')?.checked || !mem.length ? null : mem;
   const picked = [...document.querySelectorAll('[data-item]:checked')].map((x) => x.value);
   if (f.type === 'prayer') f.items = [...PRAYERS, ...SUNAN].filter((x) => picked.includes(x));
   if (f.type === 'adhkar') f.items = [...ADHKAR.filter((x) => picked.includes(x)), ...$('#f-items-extra').value.split('\n').map((x) => x.trim()).filter(Boolean)].slice(0, 10);
@@ -1540,6 +1555,7 @@ function readForm() {
   }
   if (f.type === 'submit') Object.assign(f.meta, { need: $('#f-need').value, accept: $('#f-accept').value });
   if (f.type === 'quiz') { readBuilder(); f.meta.questions = f.raws.map(rawToQ); }
+  if (f.type === 'link') f.meta.url = val('#f-url');
   if (f.type === 'book') Object.assign(f.meta, { author: val('#f-author') || undefined, pages: Number($('#f-pages').value) || undefined });
   if ($('#f-pdf')) f.pdf_url = val('#f-pdf');
   if ($('#f-q')) {
@@ -1557,7 +1573,6 @@ async function renderAdmin() {
   const now = today();
   const c = S.challenges.find((x) => x.id === S.detailId) || S.challenges[0];
   const details = c && S.admTab === 'tasks' ? await adminDetails(c) : '';
-  const titles = new Set(S.challenges.map((x) => x.title.trim()));
   const { data: accounts } = await sb.rpc('admin_accounts');
   S.accounts = accounts || [];
   const acc = accounts || [];
@@ -1583,7 +1598,7 @@ async function renderAdmin() {
         .map((x, i) => `<div class="admin-task">
             <span class="task-ico">${esc(x.icon || '⭐')}</span>
             <div style="min-width:0"><b>${esc(x.title)}</b> ${x.active ? '' : '<span class="tag soft">متوقفة</span>'}
-              <div class="small muted">${x.member_id ? `👤 ${esc((S.accounts || []).find((a) => a.member_id === x.member_id)?.member_name || 'تلميذ')} · ` : '👥 الجميع · '}${TYPES[x.type]?.icon || ''} ${TYPES[x.type]?.name || ''} · ${x.kind === 'once' ? 'مرة واحدة' : 'يومية'} · ⭐ ${x.points ?? 1}${x.items ? ` لكل عنصر (${x.items.length})` : ''}${x.pdf_url ? ' · 📄' : ''}${youtubeId(x.video_url) ? ' · 🎬' : ''}${x.quiz?.q ? ' · ❓' : ''} · من ${fmt(x.start_date)}${x.end_date ? ` إلى ${fmt(x.end_date)}` : ''}</div></div>
+              <div class="small muted">${x.member_ids?.length ? `👤 ${x.member_ids.map((id) => esc((S.accounts || []).find((a) => a.member_id === id)?.member_name || 'تلميذ')).join('، ')} · ` : '👥 الجميع · '}${TYPES[x.type]?.icon || ''} ${TYPES[x.type]?.name || ''} · ${x.kind === 'once' ? 'مرة واحدة' : 'يومية'} · ⭐ ${x.points ?? 1}${x.items ? ` لكل عنصر (${x.items.length})` : ''}${x.pdf_url ? ' · 📄' : ''}${youtubeId(x.video_url) ? ' · 🎬' : ''}${x.quiz?.q ? ' · ❓' : ''} · من ${fmt(x.start_date)}${x.end_date ? ` إلى ${fmt(x.end_date)}` : ''}</div></div>
             <div class="row nowrap">
               <button class="icon-btn sm" type="button" data-move="${x.id}" data-dir="-1" ${i ? '' : 'disabled'} aria-label="إلى الأعلى">▲</button>
               <button class="icon-btn sm" type="button" data-move="${x.id}" data-dir="1" ${i < S.challenges.length - 1 ? '' : 'disabled'} aria-label="إلى الأسفل">▼</button>
@@ -1591,10 +1606,6 @@ async function renderAdmin() {
               <button class="btn danger small" type="button" data-del="${x.id}">حذف</button></div>
           </div>`)
         .join('') || '<p class="muted">لا توجد مهام بعد.</p>'}
-    </div>
-    <div class="card" style="display:grid;gap:.6rem">
-      <h3>⚡ إضافة سريعة</h3><p class="muted small" style="margin:0">مهام جاهزة بنقرة (يمكن تعديلها بعد ذلك).</p>
-      <div class="chips">${TEMPLATES.map((t, i) => `<button class="pill" type="button" data-tpl="${i}" ${titles.has(t.title) ? 'disabled' : ''}>${t.icon} ${esc(t.title)}${titles.has(t.title) ? ' ✓' : ''}</button>`).join('')}</div>
     </div>
     ${details}`;
   if (pane === 'settings') return `${confirmBox(true)}${nav}
@@ -2044,6 +2055,8 @@ function bindAdmin(v) {
     })
   );
   $('#f-cancel')?.addEventListener('click', () => { S.editing = null; render(); });
+  $('#f-all')?.addEventListener('change', (e) => { if (e.target.checked) document.querySelectorAll('[data-mem]').forEach((x) => (x.checked = false)); });
+  document.querySelectorAll('[data-mem]').forEach((x) => x.addEventListener('change', () => { $('#f-all').checked = ![...document.querySelectorAll('[data-mem]')].some((y) => y.checked); }));
   $('#ch-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = e.submitter;
@@ -2061,12 +2074,13 @@ function bindAdmin(v) {
       start_date: f.start_date || today(), end_date: f.end_date || null, active: f.active,
       points: Math.max(0, Math.min(1000, Number(f.points) || 0)), video_url: f.video_url || null,
       items: kind === 'daily' && f.items?.length > 1 ? f.items : null, pdf_url: f.type === 'book' ? f.pdf_url || null : null,
-      member_id: f.member_id || null,
+      member_id: null, member_ids: f.member_ids?.length ? f.member_ids : null,
       quiz: kind === 'once' ? f.quiz || null : null, meta: f.meta && Object.keys(f.meta).length ? JSON.parse(JSON.stringify(f.meta)) : null,
     };
     if (!row.title) return toast('العنوان إجباري.', true);
     if (['prayer', 'adhkar'].includes(f.type) && !f.items?.length) return toast('اختر عنصرًا واحدًا على الأقل.', true);
     if (f.type === 'video' && !youtubeId(row.video_url)) return toast('ضع رابط فيديو يوتيوب صالحًا.', true);
+    if (f.type === 'link' && !/^https?:\/\//.test(f.meta?.url || '')) return toast('ضع رابطًا صالحًا يبدأ بـ https://', true);
     if (f.type === 'book' && !row.pdf_url && !$('#f-pdf-file')?.files?.[0]) return toast('ارفع ملف PDF أو ضع رابطه.', true);
 
     if (row.video_url && !youtubeId(row.video_url)) return toast('رابط يوتيوب غير صالح.', true);
